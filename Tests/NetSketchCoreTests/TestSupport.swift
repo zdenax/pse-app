@@ -46,6 +46,8 @@ enum TemplateID {
     static let c3750 = "cisco-catalyst-3750-48ps"
     static let crs326 = "mikrotik-crs326-24g-2s"
     static let usgPro4 = "ubiquiti-usg-pro-4"
+    static let ipPhone8861 = "cisco-ip-phone-8861"
+    static let uvpPro = "ubiquiti-uvp-pro"
     static let fs726t = "netgear-fs726t"
     static let edgeRouterX = "ubiquiti-edgerouter-x"
     static let hp2524 = "hp-procurve-2524"
@@ -66,7 +68,7 @@ enum TemplateID {
 
     static let all = [
         c2960_24, c2960_48, c3650, isr4321, dellS3048, hapLite, crs, udmPro, unifi24,
-        c2811, c3550, c3750, crs326, usgPro4, fs726t, edgeRouterX,
+        c2811, c3550, c3750, crs326, usgPro4, ipPhone8861, uvpPro, fs726t, edgeRouterX,
         hp2524, n1124t, n3024, rb3011, ccr1009, unifi48, usw48g1,
         crs326Router, patchPanel24,
         pc, server, accessPoint,
