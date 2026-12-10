@@ -34,6 +34,7 @@ export const TemplateID = {
   crs326: "mikrotik-crs326-24g-2s",
   usgPro4: "ubiquiti-usg-pro-4",
   ipPhone8861: "cisco-ip-phone-8861",
+  uvpPro: "ubiquiti-uvp-pro",
   fs726t: "netgear-fs726t",
   edgeRouterX: "ubiquiti-edgerouter-x",
   hp2524: "hp-procurve-2524",

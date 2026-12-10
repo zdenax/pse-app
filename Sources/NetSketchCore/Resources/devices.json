@@ -520,6 +520,23 @@
       }
     },
     {
+      "id": "ubiquiti-uvp-pro",
+      "vendor": "Ubiquiti",
+      "model": "UniFi VoIP Phone Pro (UVP-Pro)",
+      "category": "PC",
+      "verified": false,
+      "note": "Android, 5\" dotykový displej. Vyžaduje PoE 802.3at. Port LAN (PoE) k přepínači, port PC je průchozí. Vnitřní přepínač telefonu se nesimuluje.",
+      "portGroups": [
+        { "names": ["LAN", "PC"], "speed": "1G", "connector": "RJ45", "verified": false }
+      ],
+      "layout": {
+        "rows": 1,
+        "sections": [
+          { "groups": [0], "arrangement": "singleRow" }
+        ]
+      }
+    },
+    {
       "id": "generic-pc",
       "vendor": "Generic",
       "model": "PC",
