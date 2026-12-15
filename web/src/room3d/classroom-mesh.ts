@@ -16,6 +16,7 @@ import {
   deskPlacements,
   deskSize,
   doorBetween,
+  doorLeaf,
   monitorOffsetX,
   monitorSize,
   monitorZ,
@@ -32,7 +33,7 @@ import { paint, random, type Materials } from "./materials";
 import { cableSnake, chair, coiledCord, coolingPanel, cord, deskCableColors, duct, flange, keyboardAndMouse, monitor, officeChair, panelLamp, phone, powerStrip } from "./props";
 import { deskPanelFace } from "./port-pick";
 import { splitFront, type DeviceMeshInfo } from "./rack-mesh";
-import { colors, doorFrame, floorAndCeiling, floorShadow, lever, wall, windowWall } from "./shell";
+import { colors, doorFrame, floorAndCeiling, floorShadow, rosettes, wall, windowWall } from "./shell";
 
 const H = classroom.height;
 
@@ -51,9 +52,8 @@ export function buildClassroom(parent: Object3D, m: Materials, bag: Bag, anisotr
   wall(kit, m, "w", maxX, minZ, maxZ, [{ from: cd.z - cd.width / 2, to: cd.glassToZ, bottom: 0, top: cd.height }]);
   corridorSide(kit, m);
 
-  // Front wall: TV, thermostat, switches. The frame of the door to 7.09 is built with 7.09.
+  // Front wall: TV, thermostat. The frame of the door to 7.09 is built with 7.09.
   television(kit, m, bag, anisotropy);
-  kit.round(m.satin, 0x141416, 0.08, 0.08, 0.012, 0.004, 5.95, 1.1, minZ + 0.006);
   kit.round(m.satin, colors.trim, 0.11, 0.15, 0.02, 0.005, 2.95, 2.2, minZ + 0.01);
   kit.round(m.satin, 0xe9e9e6, 0.09, 0.09, 0.07, 0.02, 0.22, 2.55, minZ + 0.05); // camera
   kit.bar(m.matte, 0x15161a, [0.22, 2.53, minZ + 0.08], [0.24, 2.5, minZ + 0.13], 0.026, 12);
@@ -92,7 +92,7 @@ export function buildClassroom(parent: Object3D, m: Materials, bag: Bag, anisotr
   return kit.build(parent, bag).filter((mesh) => solid.has(mesh.material));
 }
 
-/** The closed dark door with the glazed part, and the piece of the yellow corridor you see through the glass. */
+/** The locked dark door with the glazed part, and the piece of the yellow corridor you see through the glass. */
 function corridorSide(kit: Kit, m: Materials): void {
   const { z, width, height, glassToZ } = classroomCorridorDoor;
   const x = classroom.maxX;
@@ -106,7 +106,7 @@ function corridorSide(kit: Kit, m: Materials): void {
   frame((z1 + glassToZ) / 2, glassToZ - z1, 0, 0.06);
   kit.at(x, 0, z, -Math.PI / 2, () => {
     kit.box(m.wood, colors.white, width - 0.05, height - 0.07, 0.04, 0, (height - 0.07) / 2 + 0.005, -0.01);
-    lever(kit, m, 0.36, 0.012, -1, 1);
+    rosettes(kit, m, 0.36, 0.012, 1);
     kit.box(m.satin, 0xeeeeea, 0.16, 0.04, 0.003, 0.05, 1.2, 0.012); // braille label
   });
   kit.plane(m.glass, 0xbfd0d8, glassToZ - z1, height - 0.12, x + 0.03, height / 2, (z1 + glassToZ) / 2, 0, -Math.PI / 2, "m", 0.14);
@@ -625,13 +625,13 @@ function pcCanvas(hostname: string): HTMLCanvasElement {
   });
 }
 
-/** Frame of the door to 7.09 and its open white leaf (it stands in 7.09 beside the cabinets). */
-export function doorToRackRoom(kit: Kit, m: Materials, leaf: { minX: number; maxX: number; minZ: number; maxZ: number }, midZ: number): void {
+/** Frame and threshold of the door to 7.09; its leaf moves (fixtures-mesh.ts). */
+export function doorwayToRackRoom(kit: Kit, m: Materials, midZ: number): void {
   const { centerX, width, height } = doorBetween;
   kit.plane(m.satin, 0xb9b6b0, width + 0.04, midZ * 2 - roomSize.width * 2, centerX, 0.001, midZ, -Math.PI / 2); // threshold
   doorFrame(kit, m.satin, 0xe6e5e0, centerX, midZ, width, height);
-  kit.box(m.satin, 0xefeeea, leaf.maxX - leaf.minX, height - 0.03, leaf.maxZ - leaf.minZ, (leaf.minX + leaf.maxX) / 2, height / 2 - 0.005, (leaf.minZ + leaf.maxZ) / 2);
-  for (const out of [-1, 1] as const) {
-    kit.at(out === 1 ? leaf.maxX : leaf.minX, 0, leaf.minZ + 0.07, Math.PI / 2, () => lever(kit, m, 0, 0, -1, out));
-  }
+  // The stop behind the closed leaf: no light through the gaps.
+  const stop = doorLeaf.hinge.z - doorLeaf.back + 0.0095;
+  for (const s of [-1, 1]) kit.box(m.satin, 0xe6e5e0, 0.03, height, 0.02, centerX + s * (width / 2 - 0.02), height / 2, stop);
+  kit.box(m.satin, 0xe6e5e0, width, 0.036, 0.02, centerX, height - 0.018, stop);
 }

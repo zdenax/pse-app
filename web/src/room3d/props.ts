@@ -5,6 +5,7 @@ import { BoxGeometry, CatmullRomCurve3, Vector3 } from "three";
 import type { Kit } from "./kit";
 import { monitorSize } from "./layout";
 import type { Materials } from "./materials";
+import { selfLit } from "./room-light";
 import { colors, floorShadow } from "./shell";
 
 type V3 = [number, number, number];
@@ -176,7 +177,7 @@ export function powerStrip(kit: Kit, m: Materials, x: number, y: number, z: numb
     kit.bar(m.metal, 0xc9ccd0, [sx, top, z - 0.009], [sx, top + 0.003, z - 0.009], 0.0024, 6); // earth pin
   }
   const tip = x + end * len / 2;
-  kit.box(m.satin, 0xd8412a, 0.028, 0.006, 0.02, tip - end * 0.026, y + h, z, 0, 0, end * 0.1);
+  kit.box(m.satin, 0xd8412a, 0.028, 0.006, 0.02, tip - end * 0.026, y + h, z, 0, 0, end * 0.1, selfLit);
   kit.box(m.matte, 0x1f55b5, 0.0014, 0.02, 0.034, tip, y + 0.026, z);
   kit.box(m.satin, 0x1b1c20, 0.03, 0.003, 0.04, tip + end * 0.012, y + 0.0025, z); // mounting ear
 }

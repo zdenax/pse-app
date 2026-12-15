@@ -14,9 +14,10 @@ import type { ProjectStoreAPI } from "../core/store-api";
 import { useApp } from "../ui/store-context";
 import { rackAim, type Vec } from "./cable-path";
 import { CablesLayer } from "./cables-mesh";
+import { fixtures, fixtureText, type Fixture } from "./fixtures";
 import { HeldLayer } from "./held-mesh";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
-import { cameraFov, clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
+import { cameraFov, clampOrbit, classroom, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
 import { deskName, deskPortLines, portLines, portName } from "./port-info";
 import { deskPanelFace, faceOf, portAtUV } from "./port-pick";
 import type { DeviceMeshInfo } from "./rack-mesh";
@@ -132,8 +133,9 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (mode === "walk") applyPose();
       const ref = target?.kind === "port" || target?.kind === "deskPort" ? target.ref : null;
       cables.showStarted(store.project, store.activeCableType, hands.pending, ref, hand.toArray() as Vec);
+      cables.setDark(1 - room.lamps.lampsOf("7.09"));
       renderer.render(room.scene, camera);
-      heldLayer.render(renderer, camera.aspect);
+      heldLayer.render(renderer, camera.aspect, 0.15 + 0.85 * room.lamps.lampsOf(camera.position.z < classroom.minZ ? "7.09" : "7.07"));
     };
     const requestRender = () => {
       if (!frame) frame = requestAnimationFrame(() => ((frame = 0), draw()));
@@ -143,9 +145,14 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (document.hidden || dialogOpen || still.matches) return;
       if (cables.blink(performance.now() / 1000, camera)) requestRender();
     }, ledStepMs);
-    const active = () => mode === "walk" && (locked() || anyWalkKey(keys));
+    const active = () => room.fixtures.moving || (mode === "walk" && (locked() || anyWalkKey(keys)));
     const tick = (now: number) => {
       loop = 0;
+      if (room.fixtures.moving) {
+        room.fixtures.step(still.matches ? Infinity : (now - last) / 1000);
+        updateObstacles();
+        if (!room.fixtures.moving) refreshAim(); // the leaf or the sash is elsewhere now
+      }
       const p = walkStep(pose, keys, pose.yaw, (now - last) / 1000, obstacles);
       pose.x = p.x;
       pose.z = p.z;
@@ -213,14 +220,20 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const { origin, direction } = raycaster.ray;
       raycaster.ray.at(0.8, hand);
       hand.y -= 0.1;
+      const fixtureAt = (data: object): Target | null => {
+        const { fixture } = data as { fixture?: Fixture };
+        return fixture ? { kind: "fixture", fixture, on: fixtures.isOn(fixture) } : null;
+      };
       if (hands.held) {
         const hit = rackAim(origin.toArray() as Vec, direction.toArray() as Vec, rackPlacements(lab), raycaster.far);
-        if (!hit || hit.distance > room.blockedAt(raycaster)) return null;
+        if (!hit || hit.distance > room.blockedAt(raycaster)) return fixtureAt(room.pick(raycaster, room.fixtures.hits)?.object.userData ?? {});
         return hit.at < 0 ? { kind: "top", rackID: hit.rackID } : hands.slotFor(hit.rackID, hit.at);
       }
       const hit = room.pick(raycaster);
       if (!hit) return null;
       if (hit.distance < 1.2) hand.copy(hit.point).addScaledVector(direction, -0.05);
+      const fixture = fixtureAt(hit.object.userData);
+      if (fixture) return fixture;
       const { panelOf, panelBoxOf } = hit.object.userData as { panelOf?: string; panelBoxOf?: string };
       if (panelOf || panelBoxOf) {
         const deskID = (panelOf ?? panelBoxOf)!;
@@ -256,6 +269,8 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
           return [`${t.rackID} · U${t.u}${t.sizeU > 1 ? `–U${t.u + t.sizeU - 1}` : ""}`, t.ok ? "volné" : "obsazené"];
         case "top":
           return [`${t.rackID} · vrch skříně`];
+        case "fixture":
+          return [fixtureText(t.fixture, t.on).name];
         default:
           return [];
       }
@@ -351,6 +366,13 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const { project } = store;
       switch (id) {
         case "primary":
+          if (t?.kind === "fixture") {
+            // The room is no part of the project: a started cable or a device in the hands stays as it is.
+            say(fixtures.use(t.fixture, mode === "walk" ? pose : null));
+            updateObstacles();
+            refreshAim();
+            return kick();
+          }
           if (hands.held) return act("grab");
           if (t?.kind === "port" || (t?.kind === "deskPort" && t.ref)) {
             say(hands.clickPort(t.ref!));
@@ -515,6 +537,10 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (dialogOpen || app.isModalOpen || isEditable(event.target) || event.metaKey || event.ctrlKey || event.altKey || !hasFocus()) return;
       const onScene = locked() || document.activeElement === container;
       const action = actionKeys[event.code];
+      if (event.code === "KeyE" && target?.kind === "fixture") {
+        if (!event.repeat) act("primary");
+        return;
+      }
       if (event.code === "KeyO") {
         if (!event.repeat) setMode(mode === "walk" ? "orbit" : "walk");
         return;
@@ -614,11 +640,14 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     observer.observe(container);
 
     const selectedDevice = () => store.selection.find((item) => item.kind === "device")?.id ?? null;
+    const updateObstacles = () => {
+      const lab = store.project.room;
+      obstacles = lab ? walkObstacles(lab, room.fixtures.doorState) : wallBoxes;
+    };
     let drawn: Project | null = null;
     const sync = () => {
       const { project } = store;
-      const changed = room.sync(project);
-      if (changed) obstacles = project.room ? walkObstacles(project.room) : wallBoxes;
+      if (room.sync(project)) updateObstacles();
       if (project !== drawn) {
         drawn = project;
         liveRef.current = livePorts?.(project) ?? noPorts;

@@ -30,9 +30,9 @@ export interface Aabb {
 
 // MARK: Doors and windows
 
-/** The open door between 7.09 and 7.07 (white frame); the leaf stands open in 7.09 beside the cabinets. */
+/** The door between 7.09 and 7.07 (white frame); the open leaf stands in 7.09 beside the cabinets. */
 export const doorBetween = { centerX: 6.6, width: 0.9, height: 2.1 };
-/** Closed doors (props, solid): 7.09 to the electro lab (north wall) and to the corridor (east wall). */
+/** Locked doors (solid, nothing behind them): 7.09 to the electro lab (north wall) and to the corridor (east wall). */
 export const electroDoor = { centerX: 6.1, width: 0.8, height: 2.1 };
 export const rackRoomCorridorDoor = { z: 1.4, width: 0.9, height: 2.1 };
 /** Closed door of 7.07 to the corridor with a glazed part south of the leaf. */
@@ -41,6 +41,30 @@ export const classroomCorridorDoor = { z: 3.7, width: 0.9, height: 2.25, glassTo
 export const windowY = { sill: 0.95, top: 3.1 };
 export const rackRoomWindow: [number, number] = [0.75, 2.5];
 export const classroomWindows: [number, number][] = [[3.5, 5.2], [6.1, 7.8]];
+/** Plane of the windows, in the niche of the wall. */
+export const windowX = -0.24;
+
+/** A window opening: the post in it and the glazing of both parts, in metres along z and in height. */
+export function windowParts([a, b]: [number, number]) {
+  const post = a + (b - a) * 0.4;
+  return {
+    post,
+    y0: windowY.sill + 0.1,
+    y1: windowY.top - 0.06,
+    /** The narrow part to the north opens, the wide one is fixed. */
+    opening: [a + 0.07, post - 0.08] as [number, number],
+    fixed: [post + 0.08, b - 0.07] as [number, number],
+  };
+}
+
+export type RoomID = "7.07" | "7.09";
+/** Light switches: the middle of the plate, `ry` = where it faces (0 = south), one or two rockers side by side. */
+export const switches: { room: RoomID; x: number; y: number; z: number; ry: number; w: number; h: number; rockers: 1 | 2 }[] = [
+  { room: "7.09", x: roomSize.length, y: 1.12, z: 2, ry: -Math.PI / 2, w: 0.075, h: 0.14, rockers: 1 },
+  { room: "7.09", x: 6.052, y: 1.12, z: roomSize.width, ry: Math.PI, w: 0.08, h: 0.08, rockers: 1 },
+  { room: "7.07", x: 5.95, y: 1.1, z: classroom.minZ, ry: 0, w: 0.15, h: 0.08, rockers: 2 },
+  { room: "7.07", x: classroom.maxX, y: 1.15, z: 4.93, ry: -Math.PI / 2, w: 0.08, h: 0.15, rockers: 1 },
+];
 
 // MARK: Rack room furniture
 
@@ -192,7 +216,7 @@ export function slotExtent(p: RackPlacement, slot: Pick<RackSlot, "u">, sizeU: n
 /** Floor rectangle of 7.09 (inside the walls). */
 export const roomBounds: Aabb = { minX: 0, maxX: roomSize.length, minZ: 0, maxZ: roomSize.width };
 
-/** Solid things of 7.09: the two rows of cabinets (the racks stand on them), the shaft, the open door leaf. */
+/** Solid things of 7.09: the two rows of cabinets (the racks stand on them), the shaft. */
 export const rackRoomBoxes: Aabb[] = [
   { id: "counter-north", minX: counter.fromX, maxX: counter.northToX, minZ: 0, maxZ: counter.depth },
   { id: "counter-south", minX: counter.fromX, maxX: counter.southToX, minZ: roomSize.width - counter.depth, maxZ: roomSize.width },
@@ -202,9 +226,20 @@ export const rackRoomBoxes: Aabb[] = [
 const t = wallThickness;
 const doorMinX = doorBetween.centerX - doorBetween.width / 2;
 const doorMaxX = doorBetween.centerX + doorBetween.width / 2;
-/** The open leaf of the door between the rooms: hinged on its window side, standing in 7.09. */
-export const doorLeaf: Aabb = { id: "door-leaf", minX: doorMinX - 0.04, maxX: doorMinX, minZ: roomSize.width - doorBetween.width + 0.04, maxZ: roomSize.width };
-/** Walls as thick boxes, so the player cannot stand in them; the door between the rooms is the only gap. */
+/**
+ * The leaf of the door between the rooms. It turns by 90 degrees around `hinge` (x, z): open it stands in 7.09 beside
+ * the cabinets, closed it fills the frame. `gap` under it lets the cables on the floor through.
+ */
+export const doorLeaf = { hinge: { x: 6.145, z: 2.625 }, fromHinge: 0.026, width: 0.858, front: 0.035, back: -0.005, gap: 0.014 };
+export type DoorState = "open" | "closed" | "moving";
+const leafEnd = doorLeaf.fromHinge + doorLeaf.width;
+/** What the leaf blocks. While it moves, everything it passes over: the player is never in there (see fixtures.ts). */
+export const doorBoxes: Record<DoorState, Aabb> = {
+  open: { id: "door-leaf", minX: doorMinX - 0.04, maxX: doorMinX, minZ: doorLeaf.hinge.z - leafEnd, maxZ: roomSize.width },
+  closed: { id: "door-leaf", minX: doorMinX, maxX: doorMaxX, minZ: doorLeaf.hinge.z - doorLeaf.front, maxZ: doorLeaf.hinge.z - doorLeaf.back },
+  moving: { id: "door-leaf", minX: doorMinX - 0.04, maxX: doorMaxX, minZ: doorLeaf.hinge.z - leafEnd, maxZ: doorLeaf.hinge.z - doorLeaf.back },
+};
+/** Walls as thick boxes, so the player cannot stand in them; the door between the rooms is the only gap (its leaf: `doorBoxes`). */
 export const wallBoxes: Aabb[] = [
   { id: "west", minX: -t, maxX: 0, minZ: -t, maxZ: classroom.maxZ + t },
   { id: "north", minX: 0, maxX: roomSize.length, minZ: -t, maxZ: 0 },
@@ -215,8 +250,8 @@ export const wallBoxes: Aabb[] = [
 ];
 
 /** Everything the player cannot walk through: walls, cabinets, the sink and the desks (chairs do not block). */
-export function walkObstacles(room: LabRoom): Aabb[] {
-  return [...wallBoxes, ...rackRoomBoxes, doorLeaf, sink, ...deskPlacements(room).map((d) => d.aabb)];
+export function walkObstacles(room: LabRoom, door: DoorState = "open"): Aabb[] {
+  return [...wallBoxes, ...rackRoomBoxes, doorBoxes[door], sink, ...deskPlacements(room).map((d) => d.aabb)];
 }
 
 /** Orbit camera limits: either the aisle of 7.09 or the free space of 7.07 (cannot fly through walls). */

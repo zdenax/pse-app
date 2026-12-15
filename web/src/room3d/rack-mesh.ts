@@ -17,6 +17,7 @@ import { drawFace, layoutFace } from "./device-face";
 import type { Kit } from "./kit";
 import { deviceDepth, rackFrame, slotExtent, unitM, type RackPlacement } from "./layout";
 import { paint, type Materials } from "./materials";
+import { selfLit } from "./room-light";
 
 /** Geometries and materials shared by every device (created once per scene). */
 export interface RackAssets {
@@ -88,7 +89,7 @@ export function buildRackFrames(kit: Kit, m: Materials, placements: RackPlacemen
         kit.box(m.satin, 0x0e0f11, 0.03, 0.035, 0.045, -0.17 + i * 0.05, border + 0.018, -0.06);
         kit.tube(m.cable, 0x111214, [[-0.17 + i * 0.05, border + 0.02, -0.04], [-0.18 + i * 0.055, border + 0.005, -0.015], [-0.2 + i * 0.02, border + 0.02, -0.03], [-0.262, border + 0.1 + i * 0.03, -0.06]], 0.004, 10, 5);
       }
-      kit.box(m.satin, 0xb5301f, 0.02, 0.025, 0.004, 0.2, border + 0.014, -0.073);
+      kit.box(m.satin, 0xb5301f, 0.02, 0.025, 0.004, 0.2, border + 0.014, -0.073, 0, 0, 0, selfLit); // lit switch
     });
   }
 }

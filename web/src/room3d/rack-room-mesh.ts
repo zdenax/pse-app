@@ -4,11 +4,11 @@
 import type { Mesh, Object3D } from "three";
 import type { Bag } from "./bag";
 import { Kit } from "./kit";
-import { classroom, counter, doorBetween, doorLeaf, electroDoor, rackFrame, rackRoomCorridorDoor, rackRoomWindow, rackX, rod, roomBounds, roomSize, shaft, unitM } from "./layout";
+import { classroom, counter, doorBetween, electroDoor, rackFrame, rackRoomCorridorDoor, rackRoomWindow, rackX, rod, roomBounds, roomSize, shaft, switches, unitM } from "./layout";
 import { random, type Materials } from "./materials";
 import { cableBundle, cord } from "./props";
-import { colors, doorFrame, floorAndCeiling, floorShadow, lever, wall, windowWall } from "./shell";
-import { doorToRackRoom } from "./classroom-mesh";
+import { colors, doorFrame, floorAndCeiling, floorShadow, rosettes, wall, windowWall } from "./shell";
+import { doorwayToRackRoom } from "./classroom-mesh";
 
 const { length: L, width: W, height: H } = roomSize;
 const rackTop = counter.height + 22 * unitM + 2 * rackFrame.border;
@@ -28,7 +28,7 @@ export function buildRackRoom(parent: Object3D, m: Materials, bag: Bag): Mesh[] 
   wall(kit, m, "s", shaft.maxZ, shaft.minX, L);
   kit.box(m.satin, 0xe6e5e1, 0.012, 0.3, 0.26, shaft.minX - 0.005, 2.75, 0.3);
 
-  doorToRackRoom(kit, m, doorLeaf, (W + classroom.minZ) / 2);
+  doorwayToRackRoom(kit, m, (W + classroom.minZ) / 2);
   electroLabDoor(kit, m);
   corridorDoor(kit, m);
 
@@ -53,33 +53,33 @@ export function buildRackRoom(parent: Object3D, m: Materials, bag: Bag): Mesh[] 
   kit.round(m.satin, 0xe9e9e6, 0.07, 0.07, 0.07, 0.02, L - 0.06, 2.6, W - 0.1);
   kit.bar(m.matte, 0x15161a, [L - 0.1, 2.59, W - 0.12], [L - 0.14, 2.56, W - 0.15], 0.025, 12);
 
+  for (const s of switches) kit.at(s.x, s.y, s.z, s.ry, () => kit.round(m.satin, 0x141416, s.w, s.h, 0.012, 0.004, 0, 0, 0.005)); // of both rooms
   rodsAndCables(kit, m, rand);
   looseThings(kit, m, rand);
   const solid = new Set<unknown>([m.wall, m.concrete, m.wood, m.satin]);
   return kit.build(parent, bag).filter((mesh) => solid.has(mesh.material));
 }
 
-/** Closed white door to the electro lab in the north wall (a prop). */
+/** Locked white door to the electro lab in the north wall; its lever is in fixtures-mesh.ts. */
 function electroLabDoor(kit: Kit, m: Materials): void {
   const { centerX, width, height } = electroDoor;
   doorFrame(kit, m.satin, 0xe4e3de, centerX, 0, width, height, 0.05);
   kit.box(m.satin, 0xf0efeb, width - 0.03, height - 0.01, 0.03, centerX, height / 2, 0.006);
   kit.box(m.matte, 0x8b8a86, width - 0.03, 0.006, 0.004, centerX, 0.004, 0.023);
-  lever(kit, m, centerX - width / 2 + 0.07, 0.022, 1, 1);
+  rosettes(kit, m, centerX - width / 2 + 0.07, 0.022, 1);
   for (const y of [0.25, 1.05, 1.85]) kit.bar(m.metal, 0xb3b7bb, [centerX + width / 2 - 0.012, y, 0.026], [centerX + width / 2 - 0.012, y + 0.08, 0.026], 0.007, 8);
 }
 
-/** Closed dark door to the corridor in the east wall (a prop). */
+/** Locked dark door to the corridor in the east wall. */
 function corridorDoor(kit: Kit, m: Materials): void {
   const { z, width, height } = rackRoomCorridorDoor;
   kit.at(L, 0, z, -Math.PI / 2, () => {
     for (const s of [-1, 1]) kit.box(m.satin, 0x141518, 0.035, height + 0.03, 0.04, s * (width / 2 + 0.0175), (height + 0.03) / 2, 0.01);
     kit.box(m.satin, 0x141518, width + 0.07, 0.035, 0.04, 0, height + 0.0175, 0.01);
     kit.box(m.wood, 0xb9aaa4, width, height, 0.02, 0, height / 2, 0.008);
-    lever(kit, m, 0.37, 0.018, -1, 1);
+    rosettes(kit, m, 0.37, 0.018, 1);
     for (const y of [0.25, 1.05, 1.85]) kit.bar(m.metal, 0xb3b7bb, [-width / 2 + 0.004, y, 0.026], [-width / 2 + 0.004, y + 0.08, 0.026], 0.007, 8);
     kit.round(m.satin, 0xd3d8d5, 0.26, 0.2, 0.03, 0.004, 0, 2.42, 0.012); // exit light
-    kit.round(m.satin, 0x141416, 0.075, 0.14, 0.012, 0.005, 0.6, 1.12, 0.006);
     kit.round(m.satin, 0xf4f3f0, 0.075, 0.075, 0.012, 0.004, 0.6, 1.45, 0.006);
   });
 }
