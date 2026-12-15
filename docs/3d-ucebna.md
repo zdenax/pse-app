@@ -264,32 +264,39 @@ poznamenaný v poznámce zařízení. Výška skříní 22 U (`defaultRackHeight
 ### Rozmístění na 2D plátně
 
 Skříně jsou sloupce po 480 bodech (pořadí 70.6, 70.5, 70.4, 70.3, 70.2, 70.1), zařízení shora dolů po 130;
-14 PC pod nimi ve dvou řadách po 7.
+pod nimi PC-UCITEL a 12 PC studentů ve dvou řadách po 6 (stejně jako řady stolů v učebně).
 
 ## Three.js (fáze 1b)
 
-Přepínač „Učebna 3D“ v panelu nástrojů (nebo Cmd/Ctrl+3) nahradí plátno 3D pohledem na racková místnost 7.09.
+Přepínač „Učebna 3D“ v panelu nástrojů (nebo Cmd/Ctrl+3) nahradí plátno 3D pohledem na rackovou místnost 7.09 a učebnu 7.07.
 Stav je `AppModel.room3d` (jen UI, neukládá se, `ViewMode` se nemění). Bez `project.room` ukáže hlášku a
 tlačítko „Načíst učebnu 7.07“ (stejná akce jako v menu; hláška je v `App.tsx`, takže se kvůli ní three nenačítá).
 
 ### Proč three
 
 WebGL přímo je zbytečně dlouhé (kamera, materiály, raycast, ovladání). `three` je standard, má `OrbitControls`
-a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `WebGLRenderer`, `PerspectiveCamera`,
-`Scene`, `BoxGeometry`/`PlaneGeometry`/`CylinderGeometry`, `MeshStandardMaterial`/`MeshBasicMaterial`,
-`CanvasTexture`, `Raycaster`, `EdgesGeometry` + `LineSegments` (obrys), světla (Ambient/Hemisphere/Directional)
-a `OrbitControls` z `three/examples/jsm`.
+a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `WebGLRenderer` (ACES tone mapping), `PerspectiveCamera`,
+`Scene`, základní geometrie (Box/Plane/Cylinder/Tube), `MeshStandardMaterial`/`MeshBasicMaterial`,
+`CanvasTexture`, `Raycaster`, `LineLoop` (obrys), světla (Hemisphere/Directional + `scene.environment`),
+`OrbitControls` a `RoundedBoxGeometry` z `three/examples/jsm`.
 
 ### Struktura `web/src/room3d/`
 
 | Soubor | Role | Test |
 |---|---|---|
-| `layout.ts` | Rozměry v metrech na jednom místě (místnost 6 × 2,4 × 3 m = odhad, U = 44,45 mm, skříň, podstavec, tyč), pozice skříní z presetu, U → výška `y` (`slotExtent`), kolizní obdélníky `collisionBoxes` (AABB) a `roomBounds` pro chůzi ve fázi 2 | ano |
+| `layout.ts` | Rozměry obou místností, dveře, okna, skříně, nábytek, kolize (`walkObstacles`), start, meze rozhledu (`clampOrbit`), U → výška `y` (`slotExtent`) | ano |
+| `walk.ts` | Chůze jako čisté funkce: klávesy + úhel + dt → nová poloha, klouzání podél překážek | ano |
 | `device-face.ts` | Čelo zařízení: `layoutFace(device)` spočítá obdélníky portů z `devicePanelGrid`, `faceStyle` barvy, `drawFace(ctx, layout)` jen maluje | výpočet ano, malování ne |
 | `bag.ts` | `Bag`: sbírá vše, co drží paměť GPU, a jedním voláním to uvolní | – |
-| `rack-mesh.ts` | Rám skříně (otevřená přední strana), štítek IDF70.x, box zařízení s texturou čela, sdílené geometrie/materiály | ne (WebGL) |
-| `scene.ts` | `RoomScene`: místnost (dlažba, stěny, strop, okno, dveře, tyč), skříně, zařízení, obrysy hover/výběr, `pick` | ne |
-| `Room3DHost.tsx` | React obal: renderer, kamera, `OrbitControls`, resize, hover/klik, tooltip, úklid. `default export` pro `React.lazy` | ne |
+| `kit.ts` | `Kit`: skládá drobné tvary a sloučí je do JEDNOHO meshe na materiál (barvy ve vrcholech) | ne (WebGL) |
+| `materials.ts` | Materiály a všechny procedurální textury (beton, dlažba, dřevo, výhled, odlesky, stíny) | ne |
+| `shell.ts` | Stěny s otvory, sokl, stíny v rozích, okna, zárubně, kliky | ne |
+| `props.ts` | Nábytek a vybavení: monitor, židle, světla, chladicí panel, potrubí, svazky kabelů | ne |
+| `rack-mesh.ts` | Skříně, štítky, list „port – zásuvka“ na boku (z `outletMap`), box zařízení s texturou čela | ne |
+| `rack-room-mesh.ts` | Místnost 7.09 | ne |
+| `classroom-mesh.ts` | Učebna 7.07: místnost (`buildClassroom`) a nábytek s PC a krabicemi (`buildFurniture`) | ne |
+| `scene.ts` | `RoomScene`: složí místnosti, zařízení, světla, obrysy hover/výběr, `pick` | ne |
+| `Room3DHost.tsx` | React obal: renderer, kamera, chůze (pointer lock), `OrbitControls`, tooltip, úklid. `default export` pro `React.lazy` | ne |
 
 Testy (`test/room3d/`) jsou čisté a WebGL nepotřebují.
 
@@ -307,38 +314,67 @@ hostname, šablony nebo počtu portů (`RoomScene.sync` porovnává podpis).
 
 - **Barvy / vzhled modelu:** řádek v `faceStyle` (`device-face.ts`), první shoda vyhrává.
 - **Výška zařízení v U:** `unitHeightByTemplate` v `core/rack.ts` (3D ji jen čte).
-- **Jinou místnost nebo posun skříní:** konstanty v `layout.ts` (`roomSize`, `rackX`, `baseCabinet`, `rod`).
-  Pozice a strana skříně vychází z `Rack.wall` a `Rack.order` v presetu (`core/lab-707.ts`).
-- **Nový typ objektu ve scéně:** funkce v `rack-mesh.ts` / `scene.ts`, geometrie a materiály přes `Bag`,
-  a obdélník do `collisionBoxes`.
+- **Posun skříní, dveří, oken:** konstanty v `layout.ts` (viz kapitola Místnosti a chůze).
+- **Posun stolů:** `lab707DeskSpots` v `core/lab-707.ts`.
+- **Nový typ objektu ve scéně:** funkce v `props.ts` nad `Kit` (materiál z `materials.ts`), volání v souboru
+  místnosti, a má-li překážet, obdélník do `rackRoomBoxes` / `walkObstacles` v `layout.ts`.
 
 ### Úklid (dispose)
 
-Všechno, co drží GPU paměť, se registruje do `Bag`: `RoomScene` má `shell` (místnost, sdílené geometrie)
-a `dynamic` (podstavce, štítky, textury a materiály zařízení; vyprázdní se při každém přestavění).
+Všechno, co drží GPU paměť, se registruje do `Bag`: `RoomScene` má `shell` (místnosti, materiály, sdílené geometrie)
+a `dynamic` (skříně, nábytek, štítky, textury a materiály zařízení; vyprázdní se při každém přestavění).
 Při unmountu `Room3DHost` zruší rAF, odhlásí store, `ResizeObserver` a pointer události, zavolá
 `controls.dispose()`, `room.dispose()`, `renderer.dispose()` a `forceContextLoss()` a odstraní canvas.
 
-### Výkon a ovládání
-
-Render jen na požádání (`requestAnimationFrame` po změně kamery, resize, hoveru, výběru, změně projektu), žádná
-nekonečná smyčka. `pixelRatio = min(devicePixelRatio, 2)`. Raycast jen nad 48 boxy zařízení, jednou za snímek.
-Kamera: start v ose uličky u okna, výška očí 1,65 m, `OrbitControls` (levé tlačítko otáčí, kolečko přibližuje
-k ukazateli, pravé posouvá), vzdálenost 0,3–5,5 m, náklon omezen, poloha kamery i cíle se po každé změně ořízne
-do uličky (`cameraLimits`), takže se nedá vyletět ze zdí ani vlézt do skříní. Hover: žlutý obrys, světlejší čelo,
-tooltip (hostname, model, skříň a U). Klik: `store.select` (2D inspektor ukáže zařízení, oranžový obrys),
-klik do prázdna výběr zruší. Delete ve 3D režimu nic nemaže.
-
 ### Velikost bundlu
 
-| Chunk | Před (po fázi 1a) | Po fázi 1b |
-|---|---|---|
-| hlavní `index-*.js` | 823,31 kB / 241,09 kB gzip | 824,19 kB / 241,39 kB gzip (+0,9 kB) |
-| nový `Room3DHost-*.js` (three + 3D kód, líně) | – | 562,62 kB / 140,83 kB gzip |
+| Chunk | Před (po fázi 1a) | Po fázi 1b | Po fázi 2 |
+|---|---|---|---|
+| hlavní `index-*.js` | 823,31 kB / 241,09 kB gzip | 824,19 kB / 241,39 kB gzip (+0,9 kB) | 824,43 kB / 241,49 kB gzip |
+| nový `Room3DHost-*.js` (three + 3D kód, líně) | – | 562,62 kB / 140,83 kB gzip | 623,01 kB / 162,62 kB gzip |
 
 (Před fází 1a: 817,6 kB / 238,7 kB gzip.) three se stahuje až po prvním zapnutí 3D pohledu.
 
-### Co ve fázi 1b není
+## Místnosti a chůze (fáze 2)
 
-Chůze (WASD), dveře do 7.07, stoly, kabely na tyči, zadní strana patch panelu, vyndávání zařízení.
-Okno a dveře jsou jen plochy. Rozměry místnosti a pozice skříní jsou odhad.
+Dvě místnosti: racková 7.09 a učebna 7.07, spojené otevřenými dveřmi. Ostatní dveře (chodba, elektrolab) jsou
+zavřené kulisy. Osy: x = 0 okna, x = 7,8 chodba, z roste na jih (7.09 je z 0–2,6, učebna 2,8–8,2), y nahoru.
+
+### Odkud jsou rozměry a kde se mění
+
+Z průchodu Matterportem (měřítko z jeho měřicího nástroje) a SLP výkresu: místnosti ±0,2 m, nábytek a skříně
+odečtené okem ±0,3 m. TV, tabule, katedra a řady stolů jsou v této toleranci dorovnané podle perspektivy snímků.
+
+| Co | Kde |
+|---|---|
+| Místnosti, dveře, okna, skříně (každá stěna má vlastní x), skříňky, TV, tabule, umyvadlo | `room3d/layout.ts` |
+| Stoly (pozice v metrech, počet míst) a které krabici patří | `lab707DeskSpots` v `core/lab-707.ts`; ukládá se do `room.desks` |
+| Barvy, textury, světla | `materials.ts`, `light()` v `scene.ts`, expozice v `Room3DHost.tsx` |
+
+Stoly: katedra K1 (1 PC `PC-UCITEL`, krabice PK1) a S1–S6 po dvou místech (PK2–PK7, od oken k chodbě, přední řada
+první). Každé místo má vlastní PC (`PC01`–`PC12`) a vlastní zásuvku z krabice pod stolem. Celkem 13 PC, 61 zařízení.
+Projekt uložený se starším rozpracovaným presetem (14 stolů) je potřeba načíst znovu přes „Načíst učebnu 7.07“.
+
+### Co je odhad nebo chybí
+
+- Výška skříní 22 U, mapa zásuvek, hloubka zařízení (0,4 m), co přesně visí na tyčích a leží na skříních.
+- Dolní polovina skříní je prázdná, protože v projektu tam nic není (ve skutečnosti je plná).
+- Kabely na tyčích, na stolech a u PC, věci na skříních, PC periferie a obraz monitorů jsou dekorace, ne data projektu.
+- Dveře z 7.07 do chodby jsou na snímcích otevřené, tady zavřené (za nimi není kam jít).
+
+### Chůze a rozhled
+
+Start v 7.07 u dveří do chodby, pohled k oknům. Klik zamkne myš (pointer lock), WASD/šipky chodí, Shift zrychlí,
+Esc pustí myš, E nebo klik vybere zařízení v zaměřovači (dosah 4 m), O přepíná rozhled (`OrbitControls`). Hráč je čtverec
+se stranou 0,5 m, kolize jsou obdélníky (`walkObstacles`): zdi, skříňky, šachta, křídlo dveří, stoly, katedra, umyvadlo.
+Židle nepřekáží. Rozhled drží kameru v jedné ze dvou místností (`clampOrbit`). Hover: tenký rámeček kolem čela a tooltip.
+
+Testy (`test/room3d/walk.test.ts`) hlídají, že nic nepřečnívá ani se nepřekrývá, že se dá projít dveřmi a že
+se od startu dojde ke každé skříni a každému místu (flood fill po 10 cm).
+
+### Vzhled a výkon
+
+Žádné stažené textury ani snímky z Matterportu, vše se maluje do canvasů při otevření. Kontaktní stíny jsou průhledné
+plochy (žádná shadow mapa), plošné světlo a odlesky dává malý malovaný panorama obrázek v `scene.environment`.
+Drobné tvary slučuje `Kit`, box zařízení má 2 skupiny místo 6. Naměřeno `renderer.info.render.calls`: 46–162 podle
+pohledu (pohled na celou učebnu od tabule 162), do 220 tisíc trojúhelníků. Kreslí se jen při změně nebo chůzi.
