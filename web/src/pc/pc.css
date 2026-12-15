@@ -7,6 +7,9 @@
   --win-accent-soft: #cce4f7;
   --win-border: #b4b4b4;
   --dlg-bg: #f0f0f0;
+  /* The windows are light in both themes, so is the "Navíc" tag in them. */
+  --extra: #8a35b8;
+  --extra-soft: rgba(138, 53, 184, 0.1);
   position: fixed;
   inset: 0;
   z-index: 60;

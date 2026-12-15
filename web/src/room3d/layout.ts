@@ -1,5 +1,5 @@
 // Geometry of the rack room 7.09 and the classroom 7.07 in metres. Pure numbers, no three.js: the
-// scene, the walking (collisions) and the tests all read the same constants. Sources: a Matterport walk
+// scene, the walking (collisions) and the tests all read the same constants. Sources: a 3D scan
 // (rooms +-0.2 m, furniture +-0.3 m read by eye). The desks themselves are in core/lab-707.ts.
 // Axes: x = 0 is the window wall, x = 7.8 the corridor wall; z grows to the south (7.09 first, then
 // 7.07); y up. Both rooms share the window and the corridor wall.
@@ -104,6 +104,10 @@ export const monitorOffsetX = { student: 0.5, teacher: 0.53 };
 export const monitorZ = -0.17;
 /** TV on the front (north) wall, whiteboard on the back (south) wall. */
 export const tv = { x: 3.95, y: 1.5, w: 1.8, h: 1.1 };
+/** The lit part of the TV: 16:9 like the screens of the PCs, `z` just in front of the dark glass. */
+export const tvPicture = { w: tv.w - 0.07, h: ((tv.w - 0.07) * 9) / 16, y: tv.y + 0.02, z: classroom.minZ + 0.127 };
+/** Camera on the front wall by the window: the joint it turns around. */
+export const roomCamera = { x: 0.22, y: 2.53, z: classroom.minZ + 0.1 };
 export const whiteboard = { x: 3.4, y: 1.55, w: 2.9, h: 1.2 };
 export const sink: Aabb = { id: "sink", minX: 7.2, maxX: 7.8, minZ: 2.8, maxZ: 3.2 };
 
@@ -152,7 +156,13 @@ export function deskPlacements(room: Pick<LabRoom, "floorBoxes" | "desks">): Des
   });
 }
 
-/** Where the camera starts: in 7.07 by the corridor door, looking west over the classroom (photo 51). */
+/** The PC of the teacher, shown on the TV; null when the project has none. */
+export function teacherPC(room: LabRoom | undefined): string | null {
+  const desk = room && deskPlacements(room).find((d) => d.teacher);
+  return desk?.seats.find((seat) => seat.deviceID)?.deviceID ?? null;
+}
+
+/** Where the camera starts: in 7.07 by the corridor door, looking west over the classroom. */
 export const startPose = { x: 6.5, z: 3.8, yaw: Math.PI / 2, pitch: 0 };
 
 // MARK: Racks

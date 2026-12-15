@@ -317,7 +317,7 @@ export const apps: { name: string; icon: PcIconName; open: (pc: LabPC) => void }
 
 const screens = new WeakMap<ProjectStoreAPI, Map<string, LabPC>>();
 
-/** The screen of a PC as the player left it. `make` builds the backend the first time (the demo gives its own). */
+/** The screen of a PC as the player left it. `make` builds the backend the first time (another one can be given, see backend.ts). */
 export function labPCScreen(store: ProjectStoreAPI, deviceID: string, make: (store: ProjectStoreAPI, deviceID: string) => PcBackend = createNetsketchBackend): LabPC {
   let pcs = screens.get(store);
   if (!pcs) screens.set(store, (pcs = new Map()));

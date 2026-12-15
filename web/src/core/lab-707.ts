@@ -1,10 +1,9 @@
 // Preset of the classrooms 7.09 (rack room) and 7.07 (desks with a patch panel on each).
-// Sources: the labels on the real cabinets and panels, SLP drawing, photos. Everything marked "estimate"
+// Sources: the labels on the cabinets and panels, a drawing and a 3D scan of the rooms. Everything marked "estimate"
 // is a guess to be corrected here, in one place.
 
 import { makePanelLayout, makePanelSection } from "./panel-layout";
 import { makeTemplate, type CatalogTemplate } from "./template";
-import { consolePanelPorts } from "./desk-panel";
 import { labPC } from "./lab-pc";
 import type { Device, DeviceTemplate } from "./model";
 import { refOfPortNamed } from "./project";
@@ -35,6 +34,21 @@ export const patchPanel2s: CatalogTemplate = makeTemplate({
   ]),
 });
 
+// MARK: Models
+
+/**
+ * Catalog templates of the preset, the only table with concrete models. After the switch to generic
+ * devices (docs/dokumentace/plan-genericka-zarizeni.md) only these ids change.
+ */
+export const lab707Models = {
+  vmSwitchA: "hp-procurve-2524",
+  vmSwitchB: "netgear-fs726t",
+  switch: "cisco-catalyst-2960-24",
+  router: "cisco-2811",
+  newRouter: "cisco-isr-4321",
+} as const;
+const models = lab707Models;
+
 // MARK: Room data
 
 interface RackPreset {
@@ -51,18 +65,22 @@ interface RackPreset {
 
 /** Order from the windows: 70.1, 70.3, 70.5 along the north wall, 70.2, 70.4, 70.6 along the south one. */
 const rackPresets: RackPreset[] = [
-  { id: "IDF70.1", wall: "north", order: 0, box: "PK7", estimate: false, vmSwitch: "hp-procurve-2524", router: "cisco-2811" },
-  { id: "IDF70.3", wall: "north", order: 1, box: "PK6", estimate: false, vmSwitch: "netgear-fs726t", router: "cisco-2811" },
-  { id: "IDF70.5", wall: "north", order: 2, box: "PK5", estimate: false, vmSwitch: "netgear-fs726t", router: "cisco-isr-4321" },
-  { id: "IDF70.2", wall: "south", order: 0, box: "PK4", estimate: false, vmSwitch: "hp-procurve-2524", router: "cisco-2811" },
-  { id: "IDF70.4", wall: "south", order: 1, box: "PK3", estimate: true, vmSwitch: "netgear-fs726t", router: "cisco-2811" },
-  { id: "IDF70.6", wall: "south", order: 2, box: "PK2", estimate: true, vmSwitch: "netgear-fs726t", router: "cisco-isr-4321" },
+  { id: "IDF70.1", wall: "north", order: 0, box: "PK7", estimate: false, vmSwitch: models.vmSwitchA, router: models.router },
+  { id: "IDF70.3", wall: "north", order: 1, box: "PK6", estimate: false, vmSwitch: models.vmSwitchB, router: models.router },
+  { id: "IDF70.5", wall: "north", order: 2, box: "PK5", estimate: false, vmSwitch: models.vmSwitchB, router: models.newRouter },
+  { id: "IDF70.2", wall: "south", order: 0, box: "PK4", estimate: false, vmSwitch: models.vmSwitchA, router: models.router },
+  { id: "IDF70.4", wall: "south", order: 1, box: "PK3", estimate: true, vmSwitch: models.vmSwitchB, router: models.router },
+  { id: "IDF70.6", wall: "south", order: 2, box: "PK2", estimate: true, vmSwitch: models.vmSwitchB, router: models.newRouter },
 ];
 /** The teacher's outlets end in ports 1...8 of a second panel at the very top of this rack (estimate). */
 const teacherBox = { box: "PK1", rackID: "IDF70.6" };
 
 /** The first outlet in port 5; ports 1...4 lead to the school backbone (not connected here), 22...24 are the consoles. */
 const firstOutletPort = 5;
+/** Labels of ports 1...4. ESTIMATE: they were not readable. */
+export const backbonePanelLabels = ["IDF7.1", "IDF7.2", "IDF7.3", "IDF7.4"];
+/** Ports of the main panel with the console of SW1, SW2 and SW3 at the back. */
+export const consolePanelPorts = [24, 23, 22];
 
 const boxRanges: [string, number, number][] = [
   ["PK1", 1, 8], ["PK2", 9, 24], ["PK3", 25, 40], ["PK4", 41, 56], ["PK5", 57, 72], ["PK6", 73, 88], ["PK7", 89, 104],
@@ -95,9 +113,17 @@ export function lab707VMSwitchVLAN(rack: number, port: number): number {
   return port === 10 ? base : port === 20 ? base + 10 : base + port;
 }
 
+/** The other way round: where a tag leaves the VM switch; null for a tag without a port of its own. */
+export function lab707VMSwitchPort(vlan: number): { rack: string; port: number } | null {
+  for (let rack = 1; rack <= rackPresets.length; rack++) {
+    for (let port = 1; port <= 20; port++) if (lab707VMSwitchVLAN(rack, port) === vlan) return { rack: `70.${rack}`, port };
+  }
+  return null;
+}
+
 /**
  * Where the desks really stand in 7.07 (metres, the axes of room3d/layout.ts: x = 0 windows, z to the
- * south; read off a Matterport walk, +-0.3 m). Desk `i` has outlet group `i`. `rotation` in
+ * south; read off a 3D scan, +-0.3 m). Desk `i` has outlet group `i`. `rotation` in
  * degrees: 0 = the people sit on the south side and face the TV, 180 = the teacher, facing them.
  */
 export const lab707DeskSpots: { id: string; x: number; z: number; rotation: number; seats: 1 | 2 }[] = [
@@ -155,7 +181,7 @@ export function loadLab707(store: ProjectStoreAPI): LabRoom {
           ...(rack.id === teacherBox.rackID ? [[patchPanel2s, "PP1"] as [DeviceTemplate, string]] : []),
           [patchPanel2s, "PP"],
           [need(preset.vmSwitch), "VMSW"],
-          ...[1, 2, 3].map((n): [DeviceTemplate, string] => [need("cisco-catalyst-2960-24"), `SW${n}`]),
+          ...[1, 2, 3].map((n): [DeviceTemplate, string] => [need(models.switch), `SW${n}`]),
           ...[1, 2, 3].map((n): [DeviceTemplate, string] => [need(preset.router), `R${n}`]),
         ];
         const placed = new Map<string, Device>();

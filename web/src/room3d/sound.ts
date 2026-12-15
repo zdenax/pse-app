@@ -5,7 +5,7 @@ import type { FixtureKind } from "./fixtures";
 import type { Project } from "../core/model";
 import { doorBetween, roomSize, wallThickness } from "./layout";
 
-export type SoundName = "plug" | "unplug" | "slide-in" | "slide-out" | "step" | "switch" | "door-open" | "door-close" | "locked" | "window";
+export type SoundName = "plug" | "unplug" | "slide-in" | "slide-out" | "step" | "switch" | "door-open" | "door-close" | "locked" | "window" | "camera";
 
 /** Loudness of everything; made for a classroom, so it is low. */
 const volume = 0.5;
@@ -82,6 +82,11 @@ const effects: Record<SoundName, Grain[]> = {
     { at: 0.06, for: 0.35, gain: 0.1, noise: "bandpass", freq: 600, to: 1100, q: 0.6, attack: 0.12 },
     { at: 0.36, for: 0.09, gain: 0.52, noise: "lowpass", freq: 320 },
   ],
+  // A small motor.
+  camera: [
+    { for: 0.85, gain: 0.035, freq: 310, to: 350, attack: 0.1 },
+    { for: 0.85, gain: 0.05, noise: "bandpass", freq: 1250, to: 1400, q: 3, attack: 0.1 },
+  ],
 };
 
 // MARK: Hum of the racks
@@ -107,9 +112,9 @@ export function humAt(x: number, z: number, racks: readonly HumSource[], closed 
 
 // MARK: What changed in the project
 
-/** The sound of a switch, a door or a window; `on` as in `FixtureListener`. */
+/** The sound of a switch, a door, a window, the TV or the camera; `on` as in `FixtureListener`. */
 export function soundOfFixture(kind: FixtureKind, on: boolean): SoundName {
-  return kind === "light" ? "switch" : kind === "door" ? (on ? "door-open" : "door-close") : kind;
+  return kind === "light" || kind === "tv" ? "switch" : kind === "door" ? (on ? "door-open" : "door-close") : kind;
 }
 
 /** The sound of an edit made in the room: one device into or out of a rack, one cable more or less. Bigger changes (another file) are silent. */

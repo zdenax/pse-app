@@ -15,7 +15,7 @@ import { browserSettings } from "../ui/app-model";
 import { useApp } from "../ui/store-context";
 import { rackAim, type Vec } from "./cable-path";
 import { CablesLayer } from "./cables-mesh";
-import { fixtures, fixtureText, onFixture, type Fixture } from "./fixtures";
+import { fixtures, fixtureText, onFixture, tvFixture, type Fixture } from "./fixtures";
 import { HeldLayer } from "./held-mesh";
 import { MonitorLayer, type PcScreens } from "./monitors";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
@@ -51,8 +51,9 @@ export interface Room3DHostProps {
 type Overlay = { kind: "storage" } | { kind: "ports"; listing: PortListing } | { kind: "pc"; deviceID: string };
 
 /** Sitting at a lab PC: its own screen instead of the console window (src/pc, own chunk). */
-const PcScreen = lazy(() => import("../pc/PcScreen").then((chunk) => (pcScreens = chunk)));
-/** The chunk with the screens of the PCs; null until somebody sits down at one (then no monitor is on either). */
+const loadPcScreens = () => import("../pc/PcScreen").then((chunk) => (pcScreens = chunk));
+const PcScreen = lazy(loadPcScreens);
+/** The chunk with the screens of the PCs; null until somebody sits down at one or turns the TV on (then no monitor is on either). */
 let pcScreens: PcScreens | null = null;
 /** How often a monitor may change, in milliseconds. */
 const monitorStepMs = 250;
@@ -159,7 +160,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (cables.blink(performance.now() / 1000, camera)) requestRender();
     }, ledStepMs);
     const refreshMonitors = (force = false) => {
-      if (pcScreens && monitors.refresh(pcScreens, force)) requestRender();
+      if (pcScreens && monitors.refresh(pcScreens, fixtures.isOn(tvFixture), force)) requestRender();
     };
     const monitorTimer = window.setInterval(() => {
       if (!document.hidden && !dialogOpen) refreshMonitors();
@@ -629,7 +630,14 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     };
     // The door may have been left closed on the last visit.
     sound.setMuffled(!fixtures.isOn({ kind: "door", id: "7.07-7.09" }));
+    // The TV stays on over a trip to 2D; the timer of the monitors shows its picture once the chunk is here.
+    const wakeTV = () => {
+      if (fixtures.isOn(tvFixture)) loadPcScreens().catch(() => say({ ok: false, message: "Obraz televize se nepodařilo načíst." }));
+      refreshMonitors();
+    };
+    wakeTV();
     const stopFixtureSounds = onFixture((kind, _id, on) => {
+      if (kind === "tv") wakeTV();
       if (kind === "door") sound.setMuffled(!on);
       sound.play(soundOfFixture(kind, on));
     });

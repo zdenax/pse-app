@@ -13,7 +13,9 @@ export function livePorts(project: Project): Set<string> {
     for (const end of [link.a, link.b]) {
       const device = devices.get(end.deviceID);
       const port = device?.ports.find((candidate) => candidate.id === end.portID);
-      if (device && port && port.connector !== "console" && sim.isLinkUp(device, port)) up.add(`${device.id}|${port.id}`);
+      // A serial line brings no link up: neither on the Console port nor on a network port wrongly patched to it.
+      const serial = port?.connector === "console" || (device && port && sim.peer(device.id, port.id)?.port.connector === "console");
+      if (device && port && !serial && sim.isLinkUp(device, port)) up.add(`${device.id}|${port.id}`);
     }
   }
   return up;
