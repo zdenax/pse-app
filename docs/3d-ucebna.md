@@ -289,7 +289,7 @@ a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `W
 | `props.ts` | Nábytek a vybavení: monitor, židle, světla, chladicí panel, potrubí, svazky kabelů | ne |
 | `rack-mesh.ts` | Skříně, štítky, list „port – zásuvka“ na boku (z `outletMap`), box zařízení s texturou čela | ne |
 | `rack-room-mesh.ts` | Místnost 7.09 | ne |
-| `classroom-mesh.ts` | Učebna 7.07: místnost (`buildClassroom`) a nábytek s PC a krabicemi (`buildFurniture`) | ne |
+| `classroom-mesh.ts` | Učebna 7.07: místnost (`buildClassroom`) a nábytek s PC a panelem na stole (`buildFurniture`) | ne |
 | `scene.ts` | `RoomScene`: složí místnosti, zařízení, světla, obrysy hover/výběr, `pick` | ne |
 | `Room3DHost.tsx` | React obal: renderer, kamera, chůze (pointer lock), `OrbitControls`, tooltip, úklid. `default export` pro `React.lazy` | ne |
 
@@ -300,7 +300,11 @@ Testy (`test/room3d/`) jsou čisté a WebGL nepotřebují.
 `layoutFace`: zóna vlevo (16 %) je pro hostname, zbytek pro porty. Buňka gridu (`PanelGrid`) se přepočte
 na pixely tak, aby se vešel celý grid na šířku i výšku, porty jsou obdélníky (RJ45 tmavé s kontakty,
 SFP/SFP+ žluté, console/mgmt modré), prázdné moduly (HWIC/NME) jsou tmavé desky. Patch panel `-2s` ukazuje jen
-přední řadu F1–F24 (zadní B jsou vzadu, ve 3D zatím nejsou). Textura má 1024 px na šířku a 94 px na 1 U
+přední řadu F1–F24 (zadní B vedou do zásuvek a kreslí se na panelu stolu) jako skutečný panel (`panelFace`): bílý pruh
+s popisky nad porty, čísla pod nimi, po šesti, odznak „6A“. Popisky počítá `panelLabels` (`core/desk-panel.ts`) ze zapojení:
+nad 1–4 „IDF7.1“–„IDF7.4“ (páteř, **odhad**, štítky nebyly čitelné), nad zásuvkami „70.101“, nad portem s pevným kabelem
+konzole „SW1“ až „SW3“. Druhý panel `PP1` v 70.6 má 8 zásuvek a zbytek slepé kryty (ty nejdou zaměřit).
+Patch panely mají dvojnásobnou texturu (2048 px), aby šly popisky přečíst zblízka. Textura má 1024 px na šířku a 94 px na 1 U
 (poměr skutečného 19" × 1 U, aby porty nebyly zkreslené; 1U = 1024 × 94 px, tj. cca 380 kB v GPU s mipmapami).
 Každé zařízení má vlastní texturu (hostname je v ní); 48 zařízení se rebuilduje jen při změně slotů,
 hostname, šablony nebo počtu portů (`RoomScene.sync` porovnává podpis).
@@ -373,8 +377,9 @@ se od startu dojde ke každé skříni a každému místu (flood fill po 10 cm).
 
 Žádné stažené textury ani snímky z Matterportu, vše se maluje do canvasů při otevření. Kontaktní stíny jsou průhledné
 plochy (žádná shadow mapa), plošné světlo a odlesky dává malý malovaný panorama obrázek v `scene.environment`.
-Drobné tvary slučuje `Kit`, box zařízení má 2 skupiny místo 6. Naměřeno `renderer.info.render.calls`: 46–162 podle
-pohledu (pohled na celou učebnu od tabule 162), do 220 tisíc trojúhelníků. Kreslí se jen při změně nebo chůzi.
+Drobné tvary slučuje `Kit`, box zařízení má 2 skupiny místo 6. Čela panelů všech stolů jsou pod sebou v jednom obrázku
+(jedno volání kreslení). Naměřeno `renderer.info.render.calls` z pohledů referenčních fotek: 36–126 podle pohledu
+(před přestavbou stolů 36–128), do 290 tisíc trojúhelníků (dřív 220 tisíc; přibyly zásuvkové lišty, husí krky, kabely u PC). Kreslí se jen při změně nebo chůzi.
 
 ## Interakce (fáze 3 a 4)
 
@@ -385,7 +390,7 @@ Vše, co hráč ve 3D udělá, je obyčejná úprava projektu přes store (`setR
 
 | Klávesa | Co dělá |
 |---|---|
-| klik | podle toho, na co hráč míří: port = začít / dokončit kabel, počítač nebo krabice = seznam portů, skříň se zařízením v ruce = vložit, jinak vybrat |
+| klik | podle toho, na co hráč míří: port = začít / dokončit kabel, počítač nebo panel stolu mimo port = seznam portů (zvětšený), skříň se zařízením v ruce = vložit, jinak vybrat |
 | F | vzít zařízení / vložit ho do skříně nebo odložit na ni |
 | X | odpojit kabel z portu nebo zásuvky; se zařízením v ruce ho odloží do skladu |
 | C | konzole zaměřeného zařízení |
@@ -415,9 +420,11 @@ sama (nedovolí-li to prohlížeč, stačí kliknout), po konzoli klikem do uče
 - Cílová pozice se přichytí na volné místo nejvýš o 1 U vedle, jinak je obrys červený a vložení se odmítne.
 - Na vrch skříně se míří těsně nad ni; zařízení tam leží na sobě (`Rack.top`) a štítek skříně stojí na nich.
 - Na počítač se míří i přes jeho monitor; samotné PC visí pod deskou a od židle není vidět.
-- Konzole switchů na panel vede za skříní: ve 3D se nekreslí, říká ji popisek portu F22–F24. Vyndáním switche se
-  odpojí (proto i „nezapojený“ switch chce druhé F) a na zadní port panelu ji ve 3D vrátit nejde: pomůže zpět,
-  2D schéma, nebo kabel z portu Console rovnou do předního portu.
+- Konzole switchů na panel vede za skříní: ve 3D se nekreslí, říká ji popisek F22–F24 a pruh „SW1“–„SW3“. Mezi kabely
+  zařízení se nepočítá (switch jen s ní se vyndá prvním F) a odejde se switchem ve stejném kroku undo (`isFixedConsoleLink`).
+  Vložení Cisco switche do skříně ji zapojí zpátky ve stejném kroku jako vložení (`consoleWiring`): na vlastní port „SWn“
+  podle hostname, je-li volný, jinak na první volný z B24, B23, B22, který nevede do zásuvky; jsou-li všechny obsazené,
+  nezapojí nic. Totéž po vložení panelu pro všechny switche té skříně. Na vrch skříně se nezapojuje.
 - Počítače na stolech se nepřenášejí. Sklad nabízí jen to, co patří do skříně (`isRackMountable`), a místo
   jednostranného patch panelu ten dvoustranný, kterým kabely procházejí.
 
@@ -430,14 +437,19 @@ který není druhým panelem (`panelDeviceID`); panel, který už vzadu
 kabely má, si roli nechá, i když se nad něj vloží další. Bez panelu zásuvka nikam nevede. Cesta PC → zásuvka →
 `F_N` → switch je v simulaci jeden link (`collapsePatchPanels`).
 
+Ve 3D se zadní port za zásuvkou i port PC (COM1, COM2, LAN1, LAN2) kreslí na portu panelu svého stolu (`deskPortOf`), ne u PC
+ani na podlaze. Kabel mezi dvěma porty jednoho panelu je krátká smyčka před ním (foto 92), jinak vede po desce mezi monitory
+a klávesnicemi k boční hraně a dolů. S kabelem v ruce z portu zásuvky řádek dole ukáže druhý konec pevného vedení
+(„V racku: IDF70.1, port 17“), z předního portu panelu ve skříni naopak „Na stole: 70.101, stůl S6 (PK7)“ (`otherSide`).
+
 ### Moduly
 
 | Soubor | Role |
 |---|---|
 | `interaction.ts` | ruce: vzít, vložit, kabel, sklad, nápověda; bez three a Reactu |
-| `port-pick.ts` | bod na čele ↔ port, bod na krabici ↔ zásuvka; počítá z `layoutFace` a ze stejných obdélníků, jaké se malují |
+| `port-pick.ts` | bod na čele ↔ port (i na panelu stolu, `deskPanelFace`); počítá z `layoutFace` / `panelFace` a ze stejných obdélníků, jaké se malují |
 | `port-info.ts` | české popisky portů a zásuvek |
-| `cable-path.ts` | trasa kabelu (bok skříně, přes tyč, po podlaze dveřmi), zásah skříně paprskem |
+| `cable-path.ts` | trasa kabelu (bok skříně, přes tyč, ze stolu přes boční hranu na podlahu a dveřmi, smyčka na stole mezi dvěma porty jednoho panelu), zásah skříně paprskem |
 | `cables-mesh.ts` | kabely, konektory, LED, značka portu; mění se jen kabel, kterému se změnil konec nebo typ |
 | `held-mesh.ts` | zařízení v ruce a obrys cíle |
 | `RoomHud.tsx`, `Storage.tsx` | texty přes obraz, dialogy Sklad a výběr portu |
@@ -466,7 +478,12 @@ Zdroj: štítky ve skutečné učebně (`netsketch-3d-plan/MISTNOSTI.md`, oddíl
   70.5 a 70.6, u ostatních je vzorec **odhad**. Uloženo běžně v `Port.vlan` (`access 2011`, `trunk`) a `Device.vlans`, takže to
   simulace dodržuje a konzole switche ukáže i změní. Syntaxe té konzole je obecná (jako IOS), ne skutečné HP nebo Netgear.
 - **Panel na stole** není zařízení. Rozdělení 24 portů je **odhad**: 1–4 COM1, COM2, LAN1, LAN2 levého PC, 5–20 zásuvky,
-  21–24 totéž pro pravé PC. Katedra: 1–4 PC, 5–12 zásuvky.
+  21–24 totéž pro pravé PC. Katedra: 1–4 PC, 5–12 zásuvky. Ve 3D je to černá plechová krabice uprostřed severní hrany
+  stolu mezi monitory, porty ke studentům. Najetí na port ukáže popisek a co v něm je („70.101 → IDF70.1 port 17“,
+  „COM1 – PC11“), klik bere konec kabelu jako port ve skříni; cílem je `target` z `deskPanelPorts`. Port bez cíle řekne
+  proč (počítač z místa v projektu není, ve skříni není patch panel, nic tam vyvedené není). Klik na krabici mimo porty
+  otevře zvětšený seznam portů. Kolem: zásuvkové lišty (9 zásuvek typu E, červený vypínač na vnějším konci), bílý husí krk
+  se žlutými kabely do dvou průchodek v podlaze a vedle zavřený rámeček podlahové krabice (jen kulisa).
 - **Kabel oběma konci v jednom panelu** (101 → 24) store povoluje jen u průchozího panelu. Swift tento stav nezná a při
   otevření souboru takový kabel zahodí.
 
