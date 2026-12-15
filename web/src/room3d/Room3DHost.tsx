@@ -4,7 +4,7 @@
 // a loop only while the mouse is locked or a key moves the player, otherwise only on change.
 // What the hands can do is in interaction.ts; here it only meets the mouse, the keys and the meshes.
 
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ACESFilmicToneMapping, PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type BoxGeometry, type Mesh } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PortRef, Project } from "../core/model";
@@ -42,7 +42,11 @@ export interface Room3DHostProps {
   portStates?: (project: Project) => ReadonlyMap<string, string>;
 }
 
-type Overlay = { kind: "storage" } | { kind: "ports"; listing: PortListing };
+type Overlay = { kind: "storage" } | { kind: "ports"; listing: PortListing } | { kind: "pc"; deviceID: string };
+
+/** Sitting at a lab PC: its own screen instead of the console window (src/pc, own chunk). */
+const PcScreen = lazy(() => import("../pc/PcScreen"));
+const isLabPC = (device: { templateID: string }) => device.templateID === "hyperv-host" || device.templateID === "lab-pc";
 
 /** What the React part calls in the running 3D view. */
 interface Controls3D {
@@ -312,11 +316,13 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const closeDialog = () => {
       dialogOpen = false;
       setOverlay(null);
+      container.focus({ preventScroll: true });
       refreshAim();
       if (relock) lock();
     };
     const openConsole = (deviceID: string) => {
       const device = store.project.devices.find((item) => item.id === deviceID);
+      if (device && isLabPC(device)) return openDialog({ kind: "pc", deviceID });
       const reason = device && app.consoleUnavailableReason(device);
       if (reason) return say({ ok: false, message: reason });
       releaseMouse();
@@ -656,6 +662,11 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
             onPick={(pick) => controls().pickDevice(pick)}
             onClose={() => controls().closeOverlay()}
           />
+        )}
+        {overlay?.kind === "pc" && (
+          <Suspense fallback={null}>
+            <PcScreen store={store} deviceID={overlay.deviceID} onLeave={() => controls().closeOverlay()} />
+          </Suspense>
         )}
         {overlay?.kind === "ports" && (
           <PortPicker
