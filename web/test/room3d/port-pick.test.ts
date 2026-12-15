@@ -134,6 +134,8 @@ describe("cable path", () => {
     expect(through(livePath(port("IDF70.2", 3), [3, 1.4, classroom.minZ + 4], 9))).toHaveLength(2);
     expect(through(cablePath(pc, outlet, 9))).toHaveLength(0);
     expect(cablePath(pc, outlet, 9).slice(2, -2).every((p) => p[1] < 0.05)).toBe(true);
+    // Over the box the cable stays above its top.
+    for (const p of cablePath(pc, outlet, 9)) if (Math.hypot(p[0] - outlet.pos[0], p[2] - outlet.pos[2]) < 0.25) expect(p[1]).toBeGreaterThanOrEqual(outlet.pos[1]);
   });
 
   test("a started cable ends in the hand", () => {

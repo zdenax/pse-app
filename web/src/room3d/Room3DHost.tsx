@@ -3,38 +3,73 @@
 // camera, forwards pointer events to the pure scene (scene.ts) and frees everything on unmount. Loaded
 // lazily from App.tsx, so three.js stays out of the main bundle. Walking = the default; it renders in
 // a loop only while the mouse is locked or a key moves the player, otherwise only on change.
+// What the hands can do is in interaction.ts; here it only meets the mouse, the keys and the meshes.
 
-import { useEffect, useRef } from "react";
-import { PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from "three";
+import { useEffect, useRef, useState } from "react";
+import { PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type BoxGeometry, type Mesh } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import type { PortRef, Project } from "../core/model";
+import { linkAt, linksOfDevice } from "../core/project";
 import type { ProjectStoreAPI } from "../core/store-api";
-import { clampOrbit, eyeHeight, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
+import { useApp } from "../ui/store-context";
+import { rackAim, type Vec } from "./cable-path";
+import { CablesLayer } from "./cables-mesh";
+import { HeldLayer } from "./held-mesh";
+import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
+import { clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
+import { outletLines, outletTarget, portLines, portName } from "./port-info";
+import { faceOf, outletAtUV, portAtUV } from "./port-pick";
+import type { DeviceMeshInfo } from "./rack-mesh";
+import { RoomHud, type HudState } from "./RoomHud";
 import { RoomScene } from "./scene";
+import { PortPicker, Storage, type PortListing, type StoragePick } from "./Storage";
 import { anyWalkKey, blocked, noKeys, walkKeyOf, walkStep, type WalkKeys } from "./walk";
 
-const helpWalk = "Klik = chodit · WASD · Shift = rychleji · Esc = pustit myš · E / klik = vybrat · O = rozhled";
-const helpOrbit = "Rozhled: myš otáčí, kolečko přibližuje, pravé tlačítko posouvá · klik vybere · O = chůze";
 /** How far the aim (crosshair or pointer) reaches in walk mode, in metres. */
 const reach = 4;
 const lookSpeed = 0.0022;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const actionKeys: Record<string, ActionID> = {
+  KeyF: "grab", KeyX: "unplug", KeyC: "console", KeyI: "storage", Tab: "storage",
+};
 const isEditable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
+export interface Room3DHostProps {
+  store: ProjectStoreAPI;
+  /** Cabled ports with a running link, keys "deviceID|portID" (the lights on the devices). */
+  livePorts?: (project: Project) => ReadonlySet<string>;
+  /** Spanning-tree states of the ports, as for the 2D canvas. */
+  portStates?: (project: Project) => ReadonlyMap<string, string>;
+}
+
+type Overlay = { kind: "storage" } | { kind: "ports"; listing: PortListing };
+
+/** What the React part calls in the running 3D view. */
+interface Controls3D {
+  toggleMode(): void;
+  action(id: ActionID): void;
+  pickPort(ref: PortRef): void;
+  unplug(ref: PortRef): void;
+  pickDevice(pick: StoragePick): void;
+  closeOverlay(): void;
+}
+
+const noPorts: ReadonlySet<string> = new Set();
+const noStates: ReadonlyMap<string, string> = new Map();
+
+export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
+  const app = useApp();
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
-  const crosshairRef = useRef<HTMLDivElement>(null);
-  const helpRef = useRef<HTMLDivElement>(null);
-  const modeButtonRef = useRef<HTMLButtonElement>(null);
-  const toggleRef = useRef<() => void>(() => {});
+  const controlsRef = useRef<Controls3D | null>(null);
+  const [hud, setHud] = useState<HudState>({ walking: true, locked: false, hands: "", hints: [], toast: null });
+  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const liveRef = useRef(noPorts);
 
   useEffect(() => {
     const container = containerRef.current!;
     const tooltip = tooltipRef.current!;
-    const crosshair = crosshairRef.current!;
-    const help = helpRef.current!;
-    const modeButton = modeButtonRef.current!;
     const renderer = new WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = SRGBColorSpace;
@@ -43,7 +78,12 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     el.style.display = "block";
     el.setAttribute("aria-label", "Učebny 7.09 a 7.07 ve 3D");
 
-    const room = new RoomScene(Math.min(4, renderer.capabilities.getMaxAnisotropy()));
+    const anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const room = new RoomScene(anisotropy);
+    const cables = new CablesLayer(room);
+    const heldLayer = new HeldLayer(anisotropy);
+    room.scene.add(heldLayer.ghost);
+    const hands = new Interaction(store);
     const camera = new PerspectiveCamera(70, 1, 0.05, 30);
     camera.rotation.order = "YXZ";
     const controls = new OrbitControls(camera, el);
@@ -60,6 +100,16 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     let obstacles: Aabb[] = wallBoxes;
     const keys: WalkKeys = { ...noKeys };
     const locked = () => document.pointerLockElement === el;
+    let target: Target | null = null;
+    /** Where the free end of a started cable hangs. */
+    const hand = new Vector3();
+    let dialogOpen = false;
+    /** The lock was on when a dialog opened: closing it goes back to walking. */
+    let relock = false;
+    /** We let the mouse go ourselves (a dialog, the console); otherwise it was Esc. */
+    let releasing = false;
+    let toast: HudState["toast"] = null;
+    let toastTimer = 0;
 
     const applyPose = () => {
       camera.position.set(pose.x, eyeHeight, pose.z);
@@ -72,7 +122,10 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     let last = 0;
     const draw = () => {
       if (mode === "walk") applyPose();
+      const ref = target?.kind === "port" || target?.kind === "outlet" ? target.ref : null;
+      cables.showStarted(store.project, store.activeCableType, hands.pending, ref, hand.toArray() as Vec);
       renderer.render(room.scene, camera);
+      heldLayer.render(renderer, camera.aspect);
     };
     const requestRender = () => {
       if (!frame) frame = requestAnimationFrame(() => ((frame = 0), draw()));
@@ -95,43 +148,248 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
       } else if (!loop) requestRender();
     };
 
-    // MARK: Aiming (hover and select)
+    // MARK: Text over the picture
+    let hudKey = "";
+    const hasConsole = (id: string) => {
+      const device = store.project.devices.find((item) => item.id === id);
+      return !!device && app.consoleUnavailableReason(device) === null;
+    };
+    /** What the actions apply to: the aim; with a free mouse outside the picture the selected device. */
+    const actionTarget = (): Target | null => {
+      const id = selectedDevice();
+      if (target || locked() || mode === "walk" || !id || !room.mesh(id) || hands.held) return target;
+      return { kind: placeOf(store.project.room!, id) === "desk" ? "pc" : "device", deviceID: id };
+    };
+    const updateHud = () => {
+      const { project } = store;
+      const held = hands.held;
+      const next: HudState = {
+        walking: mode === "walk",
+        locked: locked(),
+        hands: held ? `V ruce: ${held.hostname}` : hands.pending ? `Kabel z: ${portName(project, hands.pending)}` : "",
+        hints: [
+          ...(project.room ? hintsFor(project, hands, actionTarget(), hasConsole) : []),
+          ...(locked() && !hands.pending ? [{ key: "Z", label: "pustit myš" }] : []),
+        ],
+        toast,
+      };
+      const key = JSON.stringify(next);
+      if (key === hudKey) return;
+      hudKey = key;
+      setHud(next);
+    };
+    const say = ({ ok, message }: Outcome) => {
+      window.clearTimeout(toastTimer);
+      toast = message ? { text: message, bad: !ok } : null;
+      if (toast) {
+        toastTimer = window.setTimeout(() => {
+          toast = null;
+          updateHud();
+        }, 6000);
+      }
+      updateHud();
+    };
+
+    // MARK: Aiming
     const raycaster = new Raycaster();
     const ndc = new Vector2();
-    const rayAt = (x: number, y: number) => {
+    const readTarget = (): Target | null => {
+      const { project } = store;
+      const lab = project.room;
+      if (!lab) return null;
+      const { origin, direction } = raycaster.ray;
+      raycaster.ray.at(0.8, hand);
+      hand.y -= 0.1;
+      if (hands.held) {
+        const hit = rackAim(origin.toArray() as Vec, direction.toArray() as Vec, rackPlacements(lab), raycaster.far);
+        if (!hit || hit.distance > room.blockedAt(raycaster)) return null;
+        return hit.at < 0 ? { kind: "top", rackID: hit.rackID } : hands.slotFor(hit.rackID, hit.at);
+      }
+      const hit = room.pick(raycaster);
+      if (!hit) return null;
+      if (hit.distance < 1.2) hand.copy(hit.point).addScaledVector(direction, -0.05);
+      const boxID = hit.object.userData.floorBoxID as string | undefined;
+      if (boxID) {
+        const outlets = lab.floorBoxes.find((box) => box.id === boxID)?.outlets ?? [];
+        const { width, depth } = ((hit.object as Mesh).geometry as BoxGeometry).parameters;
+        // materialIndex 2 = the top of the box
+        const index = hit.uv && hit.face?.materialIndex === 2 ? outletAtUV(outlets.length, hit.uv.x, hit.uv.y, depth / width) : null;
+        if (index === null) return { kind: "box", boxID };
+        return { kind: "outlet", boxID, outlet: outlets[index], ref: outletTarget(project, outlets[index])?.ref ?? null };
+      }
+      const { deviceID } = hit.object.userData as DeviceMeshInfo;
+      if (placeOf(lab, deviceID) === "desk") return { kind: "pc", deviceID };
+      const device = project.devices.find((item) => item.id === deviceID);
+      // materialIndex 4 = the front of the device
+      const port = device && hit.uv && hit.face?.materialIndex === 4 ? portAtUV(faceOf(device), hit.uv.x, hit.uv.y) : null;
+      return port ? { kind: "port", ref: { deviceID, portID: port.id } } : { kind: "device", deviceID };
+    };
+    const tooltipLines = (t: Target | null): string[] => {
+      const { project } = store;
+      switch (t?.kind) {
+        case "port":
+          return portLines(project, t.ref, liveRef.current);
+        case "outlet":
+          return outletLines(project, t.outlet);
+        case "box": {
+          const outlets = project.room?.floorBoxes.find((box) => box.id === t.boxID)?.outlets ?? [];
+          const used = outlets.filter((outlet) => {
+            const ref = outletTarget(project, outlet)?.ref;
+            return ref && linkAt(project, ref);
+          });
+          return [`Krabice ${t.boxID}`, `${outlets.length} zásuvek, obsazeno ${used.length}`];
+        }
+        case "device":
+        case "pc": {
+          const info = room.info(t.deviceID);
+          return info ? [info.hostname, info.model, info.location, `zapojených kabelů: ${linksOfDevice(project, t.deviceID).length}`] : [];
+        }
+        case "slot":
+          return [`${t.rackID} · U${t.u}${t.sizeU > 1 ? `–U${t.u + t.sizeU - 1}` : ""}`, t.ok ? "volné" : "obsazené"];
+        case "top":
+          return [`${t.rackID} · vrch skříně`];
+        default:
+          return [];
+      }
+    };
+    const deviceOf = (t: Target | null): string | null =>
+      t?.kind === "port" ? t.ref.deviceID : t?.kind === "device" || t?.kind === "pc" ? t.deviceID : null;
+    const setTarget = (next: Target | null) => {
+      target = next;
+      hands.aimChanged(deviceOf(next));
+      room.setHover(deviceOf(next));
+      cables.mark(store.project, next?.kind === "port" || next?.kind === "outlet" ? next.ref : null, hands.pending);
+      heldLayer.setTarget(next, store.project);
+    };
+    let aimKey = "";
+    const show = (next: Target | null, x: number, y: number) => {
+      const key = JSON.stringify(next);
+      if (key !== aimKey || hands.pending) requestRender();
+      if (key !== aimKey) {
+        aimKey = key;
+        setTarget(next);
+        tooltip.textContent = tooltipLines(next).join("\n");
+        updateHud();
+      }
+      tooltip.style.display = tooltip.textContent && next ? "block" : "none";
+      // Keep the tooltip inside the picture.
+      const left = Math.min(x, container.clientWidth - tooltip.offsetWidth - 8);
+      tooltip.style.transform = `translate(${left}px, ${y}px)`;
+    };
+    const aim = (x: number, y: number) => {
       raycaster.far = mode === "walk" ? reach : Infinity;
       ndc.set(x, y);
       raycaster.setFromCamera(ndc, camera);
-      return room.pick(raycaster);
-    };
-    const showHover = (id: string | null, x: number, y: number) => {
-      const info = id ? room.info(id) : null;
-      if (room.setHover(id)) requestRender();
-      tooltip.style.display = info ? "block" : "none";
-      if (info) {
-        tooltip.textContent = `${info.hostname}\n${info.model}\n${info.location}`;
-        tooltip.style.transform = `translate(${x}px, ${y}px)`;
-      }
+      return readTarget();
     };
     /** Crosshair aim while the mouse is locked. */
-    const hoverCenter = () => {
-      showHover(rayAt(0, 0), container.clientWidth / 2 + 16, container.clientHeight / 2 + 16);
+    const hoverCenter = () => show(aim(0, 0), container.clientWidth / 2 + 16, container.clientHeight / 2 + 16);
+    const aimPointer = (event: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      const next = aim(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      show(next, event.clientX - rect.left + 14, event.clientY - rect.top + 14);
     };
-    const selectCenter = (clearOnMiss: boolean) => {
-      const id = rayAt(0, 0);
-      if (id) store.select({ kind: "device", id });
-      else if (clearOnMiss) store.clearSelection();
+    /** The aimed thing changed under the same aim (a cable was plugged in, a device put away). */
+    const refreshAim = () => {
+      aimKey = "?";
+      if (locked()) hoverCenter();
+      else if (pending) aimPointer(pending);
+      else show(null, 0, 0);
+    };
+
+    // MARK: Dialogs and the console
+    const releaseMouse = () => {
+      relock = locked();
+      releasing = relock;
+      releaseKeys();
+      if (relock) document.exitPointerLock();
+    };
+    const openDialog = (next: Overlay) => {
+      releaseMouse();
+      dialogOpen = true;
+      setOverlay(next);
+    };
+    const closeDialog = () => {
+      dialogOpen = false;
+      setOverlay(null);
+      refreshAim();
+      if (relock) lock();
+    };
+    const openConsole = (deviceID: string) => {
+      const device = store.project.devices.find((item) => item.id === deviceID);
+      const reason = device && app.consoleUnavailableReason(device);
+      if (reason) return say({ ok: false, message: reason });
+      releaseMouse();
+      app.openConsole(deviceID);
+    };
+
+    /** Z or Esc: one press, one step. */
+    const stepBack = () => {
+      switch (backStep({ dialog: dialogOpen, cable: !!hands.pending, locked: locked() })) {
+        case "dialog":
+          return closeDialog();
+        case "cable":
+          return act("cancel");
+        case "mouse":
+          releaseMouse();
+      }
+    };
+
+    // MARK: Actions
+    const act = (id: ActionID) => {
+      const t = actionTarget();
+      const { project } = store;
+      switch (id) {
+        case "primary":
+          if (hands.held) return act("grab");
+          if (t?.kind === "port" || (t?.kind === "outlet" && t.ref)) {
+            say(hands.clickPort(t.ref!));
+            break;
+          }
+          if (t?.kind === "outlet") return say({ ok: false, message: "Zásuvka nikam nevede: ve skříni není patch panel." });
+          if (t?.kind === "box") {
+            const box = project.room!.floorBoxes.find((item) => item.id === t.boxID)!;
+            return openDialog({ kind: "ports", listing: { title: `Zásuvky krabice ${box.id}`, outlets: box.outlets } });
+          }
+          if (t) store.select({ kind: "device", id: t.kind === "pc" || t.kind === "device" ? t.deviceID : "" });
+          else if (!hands.pending) store.clearSelection();
+          if (t?.kind === "pc") {
+            openDialog({ kind: "ports", listing: { title: `Porty: ${room.info(t.deviceID)?.hostname}`, ports: listedPorts(project, t.deviceID) } });
+          }
+          return;
+        case "grab": {
+          if (hands.held) say(hands.place(t));
+          else {
+            const deviceID = deviceOf(t);
+            if (!deviceID) return;
+            say(hands.take(deviceID));
+          }
+          break;
+        }
+        case "unplug":
+          if (t?.kind !== "port" && t?.kind !== "outlet") return;
+          if (t.ref) say(hands.unplug(t.ref));
+          break;
+        case "cancel":
+          say(hands.cancel());
+          break;
+        case "console": {
+          const deviceID = deviceOf(t);
+          if (deviceID) openConsole(deviceID);
+          return;
+        }
+        case "storage":
+          openDialog({ kind: "storage" });
+          return;
+      }
+      sync();
     };
 
     let pending: PointerEvent | null = null;
     let hoverFrame = 0;
     const hoverPointer = () => {
       hoverFrame = 0;
-      const event = pending;
-      if (!event || locked()) return;
-      const rect = el.getBoundingClientRect();
-      const id = rayAt(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      showHover(id, event.clientX - rect.left + 14, event.clientY - rect.top + 14);
+      if (pending && !locked() && !dialogOpen) aimPointer(pending);
     };
     const onMove = (event: PointerEvent) => {
       if (locked()) return;
@@ -140,37 +398,56 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     };
     const onLeave = () => {
       pending = null;
-      if (locked()) return;
-      tooltip.style.display = "none";
-      if (room.setHover(null)) requestRender();
+      if (!locked()) show(null, 0, 0);
     };
     let down: { x: number; y: number } | null = null;
     const onDown = (event: PointerEvent) => {
       down = { x: event.clientX, y: event.clientY };
       container.focus({ preventScroll: true });
     };
-    const lock = () => {
+    /** The browser gave us the mouse at least once; until then a click works at the cursor. */
+    let lockWorks = false;
+    let lockFailed: (() => void) | null = null;
+    let lockTimer = 0;
+    const onLockError = () => {
+      const failed = lockFailed;
+      lockFailed = null;
+      failed?.();
+    };
+    /** Browsers may refuse the mouse for about a second after it was let go: then one more try. */
+    const lockLater = () => {
+      window.clearTimeout(lockTimer);
+      lockTimer = window.setTimeout(() => {
+        if (mode === "walk" && !locked() && !dialogOpen && document.activeElement === container) lock(() => {});
+      }, 1300);
+    };
+    const lock = (failed: () => void = lockLater) => {
+      lockFailed = failed;
       try {
+        // A refusal comes as a "pointerlockerror" event; older Safari returns no promise.
         void Promise.resolve(el.requestPointerLock()).catch(() => {});
       } catch {
-        /* unsupported: the keys still work with the focus on the scene */
+        onLockError();
       }
     };
     const onUp = (event: PointerEvent) => {
-      if (!down || event.button !== 0) return;
+      if (!down) return;
       const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
       down = null;
-      if (mode === "walk") {
-        if (locked()) selectCenter(true);
-        else lock();
-        return;
-      }
-      if (moved > 4) return; // it was an orbit drag
-      const rect = el.getBoundingClientRect();
-      const id = rayAt(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-      if (id) store.select({ kind: "device", id });
-      else store.clearSelection();
+      if (moved > 4 && !locked()) return; // it was an orbit drag
+      if (event.button === 2) return act("cancel");
+      if (event.button !== 0) return;
+      const atCursor = () => {
+        aimPointer(event);
+        act("primary");
+      };
+      if (locked()) {
+        hoverCenter();
+        act("primary");
+      } else if (mode === "orbit") atCursor();
+      else lock(lockWorks ? undefined : atCursor);
     };
+    const onMenu = (event: Event) => event.preventDefault();
     const onLook = (event: MouseEvent) => {
       if (!locked() || mode !== "walk") return;
       pose.yaw -= event.movementX * lookSpeed;
@@ -180,19 +457,35 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     el.addEventListener("pointerleave", onLeave);
     el.addEventListener("pointerdown", onDown);
     el.addEventListener("pointerup", onUp);
+    el.addEventListener("contextmenu", onMenu);
     document.addEventListener("mousemove", onLook);
 
     // MARK: Keys and lock
     const hasFocus = () => locked() || container.contains(document.activeElement) || document.activeElement === document.body;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isEditable(event.target) || event.metaKey || event.ctrlKey || event.altKey || !hasFocus()) return;
+      if (isBackKey(event) && !isEditable(event.target) && !app.isModalOpen && hasFocus()) {
+        if (!event.repeat) stepBack();
+        return;
+      }
+      if (dialogOpen || app.isModalOpen || isEditable(event.target) || event.metaKey || event.ctrlKey || event.altKey || !hasFocus()) return;
+      const onScene = locked() || document.activeElement === container;
+      const action = actionKeys[event.code];
       if (event.code === "KeyO") {
         if (!event.repeat) setMode(mode === "walk" ? "orbit" : "walk");
         return;
       }
+      // Tab belongs to the page until the player is in the scene.
+      if (action && (event.code !== "Tab" || onScene)) {
+        event.preventDefault();
+        if (event.repeat) return;
+        if (event.code === "KeyX" && hands.held) act("cancel");
+        else act(action);
+        return;
+      }
       if (mode !== "walk") return;
       if (event.code === "KeyE") {
-        if (!event.repeat) selectCenter(false);
+        const deviceID = deviceOf(target);
+        if (deviceID) store.select({ kind: "device", id: deviceID });
         return;
       }
       const k = walkKeyOf(event.code);
@@ -207,23 +500,31 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     };
     const releaseKeys = () => Object.assign(keys, noKeys);
     const onLockChange = () => {
-      crosshair.style.display = locked() ? "block" : "none";
-      if (!locked()) {
+      if (locked()) {
+        lockWorks = true;
+        window.clearTimeout(lockTimer);
+      } else {
         releaseKeys();
-        showHover(null, 0, 0);
+        // Esc never reaches the page while the mouse is locked; it also drops a started cable.
+        if (!releasing && hands.pending && document.hasFocus()) say(hands.cancel());
+        releasing = false;
+        show(null, 0, 0);
       }
+      updateHud();
       kick();
     };
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", releaseKeys);
     document.addEventListener("pointerlockchange", onLockChange);
+    document.addEventListener("pointerlockerror", onLockError);
 
     // MARK: Mode: walk (default) / orbit
     const forward = new Vector3();
     function setMode(next: "walk" | "orbit") {
       if (next === mode) return;
-      if (document.pointerLockElement) document.exitPointerLock();
+      releasing = locked();
+      if (releasing) document.exitPointerLock();
       releaseKeys();
       if (next === "orbit") {
         mode = "orbit";
@@ -241,13 +542,10 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
         pose.z = camera.position.z;
         if (blocked(pose, obstacles)) Object.assign(pose, startPose);
       }
-      modeButton.textContent = mode === "walk" ? "Chůze" : "Rozhled";
-      modeButton.setAttribute("aria-pressed", String(mode === "orbit"));
-      help.textContent = mode === "walk" ? helpWalk : helpOrbit;
-      showHover(null, 0, 0);
+      show(null, 0, 0);
+      updateHud();
       requestRender();
     }
-    toggleRef.current = () => setMode(mode === "walk" ? "orbit" : "walk");
     controls.enabled = false;
     controls.addEventListener("change", () => {
       if (mode !== "orbit") return;
@@ -271,11 +569,36 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     observer.observe(container);
 
     const selectedDevice = () => store.selection.find((item) => item.kind === "device")?.id ?? null;
+    let drawn: Project | null = null;
     const sync = () => {
-      const changed = room.sync(store.project);
-      if (changed) obstacles = store.project.room ? walkObstacles(store.project.room) : wallBoxes;
+      const { project } = store;
+      const changed = room.sync(project);
+      if (changed) obstacles = project.room ? walkObstacles(project.room) : wallBoxes;
+      if (project !== drawn) {
+        drawn = project;
+        liveRef.current = livePorts?.(project) ?? noPorts;
+        cables.sync(project, liveRef.current, portStates?.(project) ?? noStates);
+      }
+      heldLayer.setDevice(hands.held, project);
       room.setSelected(selectedDevice());
+      refreshAim();
+      updateHud();
       requestRender();
+    };
+    controlsRef.current = {
+      toggleMode: () => setMode(mode === "walk" ? "orbit" : "walk"),
+      action: act,
+      pickPort(ref) {
+        say(hands.clickPort(ref));
+        closeDialog();
+      },
+      unplug: (ref) => say(hands.unplug(ref)),
+      pickDevice(pick) {
+        say(pick.kind === "device" ? hands.hold(pick.device.id) : hands.create(pick.template));
+        sync();
+        closeDialog();
+      },
+      closeOverlay: closeDialog,
     };
     sync();
     const unsubscribe = store.subscribe(sync);
@@ -286,7 +609,7 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
       (window as unknown as Record<string, unknown>).__room3d = {
         setPose(x: number, z: number, yaw: number, pitch = 0) {
           Object.assign(pose, { x, z, yaw, pitch });
-          showHover(null, 0, 0);
+          show(null, 0, 0);
           requestRender();
         },
         setMode,
@@ -317,6 +640,8 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(loop);
       cancelAnimationFrame(hoverFrame);
+      window.clearTimeout(toastTimer);
+      controlsRef.current = null;
       if (document.pointerLockElement === el) document.exitPointerLock();
       unsubscribe();
       observer.disconnect();
@@ -324,27 +649,57 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
       el.removeEventListener("pointerleave", onLeave);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("contextmenu", onMenu);
       document.removeEventListener("mousemove", onLook);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", releaseKeys);
       document.removeEventListener("pointerlockchange", onLockChange);
+      document.removeEventListener("pointerlockerror", onLockError);
+      window.clearTimeout(lockTimer);
       controls.dispose();
+      cables.dispose();
+      heldLayer.dispose();
       room.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       el.remove();
     };
-  }, [store]);
+  }, [store, app, livePorts, portStates]);
 
+  const controls = () => controlsRef.current!;
   return (
     <div ref={containerRef} className="room3d-host" tabIndex={-1}>
       <div ref={tooltipRef} className="room3d-tooltip" role="tooltip" style={{ display: "none" }} />
-      <div ref={crosshairRef} className="room3d-crosshair" aria-hidden="true" style={{ display: "none" }} />
-      <button ref={modeButtonRef} type="button" className="room3d-mode" aria-pressed="false" title="Přepne chůzi a rozhled (O)" onClick={() => toggleRef.current()}>
-        Chůze
-      </button>
-      <div ref={helpRef} className="room3d-help">{helpWalk}</div>
+      <RoomHud state={hud} onAction={(id) => controls().action(id)} onMode={() => controls().toggleMode()} />
+      {/* Z closes a dialog like Esc, except while typing; the dialog keeps its keys from the page. */}
+      <div
+        onKeyDownCapture={(event) => {
+          if (event.key === "Escape" || !isBackKey(event) || isEditable(event.target)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) controls().closeOverlay();
+        }}
+      >
+        {overlay?.kind === "storage" && (
+          <Storage
+            project={store.project}
+            templates={store.catalog.templates}
+            onPick={(pick) => controls().pickDevice(pick)}
+            onClose={() => controls().closeOverlay()}
+          />
+        )}
+        {overlay?.kind === "ports" && (
+          <PortPicker
+            project={store.project}
+            live={liveRef.current}
+            listing={overlay.listing}
+            onPick={(ref) => controls().pickPort(ref)}
+            onUnplug={(ref) => controls().unplug(ref)}
+            onClose={() => controls().closeOverlay()}
+          />
+        )}
+      </div>
     </div>
   );
 }

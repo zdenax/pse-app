@@ -89,6 +89,7 @@ export function buildRackLabel(p: RackPlacement, assets: RackAssets, bag: Bag): 
   const mesh = new Mesh(assets.labelGeometry, bag.add(new MeshStandardMaterial({ map: texture, roughness: 0.8 })));
   mesh.position.set(p.centerX, p.bottomY + p.outerHeight + 0.06, p.frontZ - p.facing * 0.03);
   mesh.rotation.y = p.facing === 1 ? 0 : Math.PI;
+  mesh.userData.rackLabel = p.id;
   return mesh;
 }
 

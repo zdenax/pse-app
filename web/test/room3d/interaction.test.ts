@@ -2,8 +2,9 @@ import { livePorts } from "../../src/cli/sim/live-ports";
 import { IPv4 } from "../../src/cli/sim/ipv4";
 import { NetworkSimulator } from "../../src/cli/sim/network-simulator";
 import { loadLab707, patchPanel2sID } from "../../src/core/lab-707";
-import { hintsFor, Interaction, listedPorts, looseDevices, placeOf, rackTemplates, slotTarget, type Target } from "../../src/room3d/interaction";
+import { backStep, hintsFor, Interaction, isBackKey, listedPorts, looseDevices, placeOf, rackTemplates, slotTarget, type Target } from "../../src/room3d/interaction";
 import { outletBehind, outletLines, outletTarget, portLines } from "../../src/room3d/port-info";
+import { shortcutFor } from "../../src/ui/shortcuts";
 import { makeStore, ref } from "../core/support";
 
 function lab() {
@@ -96,7 +97,7 @@ describe("hands: devices", () => {
     const templates = rackTemplates(store.catalog.templates);
     expect(templates.map((t) => t.id)).toContain(patchPanel2sID);
     expect(templates.some((t) => ["hyperv-host", "generic-pc", "generic-ap", "patch-panel-24-cat6a"].includes(t.id))).toBe(false);
-    expect(hands.create(templates.find((t) => t.id === "cisco-isr-4321")!, { x: 0, y: 0 }).ok).toBe(true);
+    expect(hands.create(templates.find((t) => t.id === "cisco-isr-4321")!).ok).toBe(true);
     expect(hands.held?.templateID).toBe("cisco-isr-4321");
     store.undo();
     expect(store.project).toEqual(before);
@@ -135,8 +136,9 @@ describe("hands: cables", () => {
     expect(outlet.ref).toEqual(ref(store, "IDF70.2-PP", "B1"));
     expect(outletLines(store.project, "70.17")).toEqual(["70.17 → IDF70.2 port 1", "volná"]);
 
+    expect(listedPorts(store.project, id("PC03"))).toHaveLength(2); // the network cards only
     const nic = listedPorts(store.project, id("PC03")).find((p) => p.portID === ref(store, "PC03", "NIC Rack").portID)!;
-    expect(hands.clickPort(nic).message).toContain("PC03 NIC Rack");
+    expect(hands.clickPort(nic)).toEqual({ ok: true, message: "" });
     expect(hands.pending).toEqual(nic);
     expect(hands.clickPort(outlet.ref!)).toEqual({ ok: true, message: "Zapojeno: PC03 NIC Rack → zásuvka 70.17" });
     expect(livePorts(store.project).size).toBe(0); // no patch cord yet
@@ -199,7 +201,7 @@ describe("hands: cables", () => {
     const { store, hands, id } = lab();
     const wired = outletTarget(store.project, "70.17")!.ref!;
     store.connect(ref(store, "PC03", "NIC Rack"), wired);
-    hands.create(rackTemplates(store.catalog.templates)[0], { x: 0, y: 0 });
+    hands.create(rackTemplates(store.catalog.templates)[0]);
     hands.place(slot("IDF70.2", 20));
     expect(outletTarget(store.project, "70.17")!.ref).toEqual(wired);
     const { room } = store.project;
@@ -224,4 +226,29 @@ test("hints name only what can be done now", () => {
   hands.take(id("IDF70.1-R1"));
   expect(keys({ kind: "slot", rackID: "IDF70.1", u: 12, sizeU: 1, ok: true })[0]).toBe("vložit do IDF70.1, U12");
   expect(keys({ kind: "slot", rackID: "IDF70.1", u: 1, sizeU: 1, ok: false })[0]).toBe("U1 je obsazené");
+});
+
+describe("stepping back with Z or Esc", () => {
+  test("one press, one step: dialog, cable, mouse", () => {
+    expect(backStep({ dialog: true, cable: true, locked: true })).toBe("dialog");
+    expect(backStep({ dialog: false, cable: true, locked: true })).toBe("cable");
+    expect(backStep({ dialog: false, cable: false, locked: true })).toBe("mouse");
+    expect(backStep({ dialog: false, cable: false, locked: false })).toBeNull();
+  });
+
+  test("Z is the typed letter (QWERTZ has it on KeyY), alone; with Cmd or Ctrl it stays undo", () => {
+    const press = (key: string, code: string, held = {}) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...held });
+    expect(isBackKey(press("z", "KeyY"))).toBe(true); // Czech QWERTZ
+    expect(isBackKey(press("y", "KeyZ"))).toBe(false);
+    expect(isBackKey(press("z", "KeyZ"))).toBe(true); // QWERTY
+    expect(isBackKey(press("Z", "KeyY", { shiftKey: true }))).toBe(true); // while running
+    expect(isBackKey(press("Escape", "Escape"))).toBe(true);
+    const undo = press("z", "KeyY", { metaKey: true });
+    expect(isBackKey(undo)).toBe(false);
+    expect(shortcutFor(undo, true, false)).toBe("undo");
+    expect(shortcutFor(press("Z", "KeyY", { metaKey: true, shiftKey: true }), true, false)).toBe("redo");
+    expect(isBackKey(press("z", "KeyY", { ctrlKey: true }))).toBe(false);
+    expect(shortcutFor(press("z", "KeyY", { ctrlKey: true }), false, false)).toBe("undo");
+    expect(shortcutFor(press("z", "KeyY"), true, false)).toBeNull();
+  });
 });

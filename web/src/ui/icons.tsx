@@ -19,6 +19,7 @@ export type IconName =
   | "clear"
   | "plus"
   | "warning"
+  | "check"
   | "trash"
   | "cable"
   | "note"
@@ -91,6 +92,7 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   plus: <path d="M10 4v12M4 10h12" />,
+  check: <path d="M4 10.5l4 4 8-9" />,
   warning: (
     <>
       <path d="M10 3.2L17.6 16.4H2.4Z" strokeLinejoin="round" />

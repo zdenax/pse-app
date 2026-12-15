@@ -37,6 +37,7 @@ import {
   wallThickness,
   type DeskPlacement,
 } from "./layout";
+import { boxWidthPx, maxBoxOutlets, outletRect } from "./port-pick";
 import type { DeviceMeshInfo, RackAssets } from "./rack-mesh";
 
 export const classroomColors = { wall: 0xf4f3ef, floor: 0xd9d6cf, ceiling: 0x98978f, desk: 0xf7f7f5, legs: 0xe4e4e2, dark: 0x1b1c1f };
@@ -177,7 +178,7 @@ export function buildFurniture(
     top.anisotropy = anisotropy;
     top.minFilter = LinearMipmapLinearFilter;
     const side = mat(0x6d7075, 0.5, 0.3);
-    place(group, assets.box(floorBoxSize.w, 0.02, floorBoxSize.d), [side, side, bag.add(new MeshStandardMaterial({ map: top, roughness: 0.5 })), side, side, side], c.x, 0.01, c.z);
+    place(group, assets.box(floorBoxSize.w, 0.02, floorBoxSize.d), [side, side, bag.add(new MeshStandardMaterial({ map: top, roughness: 0.5 })), side, side, side], c.x, 0.01, c.z).userData = { floorBoxID: fb.id };
   });
 
   for (const desk of deskPlacements(room)) {
@@ -254,7 +255,7 @@ function drawPcFace(ctx: CanvasRenderingContext2D, w: number, h: number, hostnam
 
 /** Top of a floor box: label PK1, the outlet range and a grid of double sockets. Drawn upside down: the box top reads from the 7.09 side. */
 function floorBoxCanvas(id: string, outlets: string[]): HTMLCanvasElement {
-  const W = 512;
+  const W = boxWidthPx;
   const H = Math.round((W * floorBoxSize.d) / floorBoxSize.w);
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -275,15 +276,12 @@ function floorBoxCanvas(id: string, outlets: string[]): HTMLCanvasElement {
   ctx.textAlign = "right";
   if (outlets.length) ctx.fillText(`${outlets[0]}–${outlets[outlets.length - 1]}`, W - 34, 62);
   ctx.textAlign = "start";
-  const cols = 8;
-  const cell = (W - 68) / cols;
-  outlets.slice(0, 16).forEach((_, i) => {
-    const x = 34 + (i % cols) * cell;
-    const y = 112 + Math.floor(i / cols) * (cell * 0.95);
+  outlets.slice(0, maxBoxOutlets).forEach((_, i) => {
+    const r = outletRect(i); // shared with the aiming (port-pick.ts)
     ctx.fillStyle = "#101214";
-    ctx.fillRect(x + 4, y, cell - 8, cell * 0.75);
+    ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.fillStyle = "#8a8f96";
-    ctx.fillRect(x + 12, y + cell * 0.45, cell - 24, 4);
+    ctx.fillRect(r.x + 8, r.y + r.h * 0.6, r.w - 16, 4);
   });
   return canvas;
 }

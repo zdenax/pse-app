@@ -4,14 +4,14 @@
 // Only `held` lives here. A device in the hands is in the project without a place (`room.spares`),
 // and the started cable is the store's own `pendingPort`, shared with the 2D canvas.
 
-import type { Device, DeviceTemplate, Point, PortRef, Project } from "../core/model";
+import type { Device, DeviceTemplate, PortRef, Project } from "../core/model";
 import { patchPanel2s } from "../core/lab-707";
 import { linkAt, linksOfDevice } from "../core/project";
 import { freeSlots, isRackMountable, placeInRack, placeOnTop, takeFromRack, unitHeight, type LabRoom, type Rack } from "../core/rack";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { errorMessage } from "../ui/app-model";
 import { plural } from "../ui/czech";
-import { isBackPort, portName } from "./port-info";
+import { portName } from "./port-info";
 
 /** What the player aims at. */
 export type Target =
@@ -139,7 +139,7 @@ export class Interaction {
       this.armed = deviceID;
       const n = links.length;
       return refused(
-        `${device.hostname} má zapojeno ${n} ${plural(n, "kabel", "kabely", "kabelů")}. Stiskněte F znovu: kabely se odpojí a zařízení vezmete.`,
+        `${device.hostname} má zapojeno ${n} ${plural(n, "kabel", "kabely", "kabelů")}. Stiskněte F znovu: ${n === 1 ? "odpojí se" : "odpojí se všechny"} a zařízení vezmete.`,
       );
     }
     this.armed = null;
@@ -158,9 +158,10 @@ export class Interaction {
     return this.held ? done() : refused("Zařízení už není volné.");
   }
 
-  /** A new device from the catalog, straight into the hands. `at` is its place in the 2D diagram. */
-  create(template: DeviceTemplate, at: Point): Outcome {
+  /** A new device from the catalog, straight into the hands; in the 2D diagram it goes below everything else. */
+  create(template: DeviceTemplate): Outcome {
     if (this.pending) return refused(cableFirst);
+    const at = { x: 120, y: Math.max(0, ...this.store.project.devices.map((device) => device.position.y)) + 200 };
     let id = "";
     const outcome = this.step(() => {
       id = this.store.addDeviceFromTemplate(template, at).id;
@@ -195,7 +196,7 @@ export class Interaction {
     try {
       const result = this.store.clickPort(ref);
       const { project } = this.store;
-      if (result.kind === "pending") return done(`Kabel vede z: ${portName(project, ref)}`);
+      if (result.kind === "pending") return done(); // the line at the bottom shows where it starts
       if (result.kind === "cancelled") return done("Kabel zrušen.");
       return done(`Zapojeno: ${portName(project, from!)} → ${portName(project, ref)}`);
     } catch (error) {
@@ -211,7 +212,7 @@ export class Interaction {
     return outcome.ok ? done("Kabel odpojen.") : outcome;
   }
 
-  /** Esc or the right button: drops the cable; a held device stays in the storage. */
+  /** Z, Esc or the right button: drops the cable; a held device stays in the storage. */
   cancel(): Outcome {
     if (this.pending) {
       this.store.cancelPendingPort();
@@ -241,7 +242,22 @@ export class Interaction {
   }
 }
 
-const cableFirst = "Nejdřív dokončete rozdělaný kabel, nebo ho zrušte pravým tlačítkem.";
+const cableFirst = "Nejdřív dokončete rozdělaný kabel, nebo ho zrušte klávesou Z.";
+
+// MARK: Stepping back (Z or Esc)
+
+/**
+ * Z without Cmd, Ctrl or Alt, or Esc. Z goes by the typed letter: on a Czech QWERTZ keyboard it sits on
+ * the physical key "KeyY". The other letters of the room (WASD, F, X, C, I, E, O) are on the same keys there.
+ */
+export function isBackKey(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }): boolean {
+  return !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === "Escape" || event.key.toLowerCase() === "z");
+}
+
+/** What one press steps back from: the dialog, then the started cable, then the locked mouse. A held device stays. */
+export function backStep(state: { dialog: boolean; cable: boolean; locked: boolean }): "dialog" | "cable" | "mouse" | null {
+  return state.dialog ? "dialog" : state.cable ? "cable" : state.locked ? "mouse" : null;
+}
 
 // MARK: Hints
 
@@ -274,7 +290,7 @@ export function hintsFor(project: Project, hands: Interaction, target: Target | 
   } else if (target?.kind === "box") hints.push({ key: "klik", label: "vybrat zásuvku", action: "primary" });
   else if (target?.kind === "pc") hints.push({ key: "klik", label: "porty počítače", action: "primary" });
   if (pending) {
-    hints.push({ key: "Esc / pravé tl.", label: "zrušit kabel", action: "cancel" });
+    hints.push({ key: "Z / pravé tl.", label: "zrušit kabel", action: "cancel" });
     return hints;
   }
   const deviceID = target?.kind === "port" ? target.ref.deviceID : target?.kind === "device" || target?.kind === "pc" ? target.deviceID : null;
@@ -286,8 +302,9 @@ export function hintsFor(project: Project, hands: Interaction, target: Target | 
   return hints;
 }
 
-/** Ports a list offers for a desk PC (its box has no port on the front). Back ports are never offered. */
+/** Network cards of a desk PC (no port on its front); the vSwitch ports of a Hyper-V host are inside it. */
 export function listedPorts(project: Project, deviceID: string): PortRef[] {
   const device = project.devices.find((item) => item.id === deviceID);
-  return (device?.ports ?? []).map((port) => ({ deviceID, portID: port.id })).filter((ref) => !isBackPort(project, ref));
+  const ports = device?.ports.filter((port) => device.templateID !== "hyperv-host" || port.groupIndex === 0) ?? [];
+  return ports.map((port) => ({ deviceID, portID: port.id }));
 }

@@ -79,8 +79,11 @@ const toFloor = (p: RackPlacement, side: number, l: Lane): Vec[] => {
 function dropToFloor(a: Anchor, toward: Vec): Vec[] {
   const out = add(a.pos, a.normal, 0.035);
   const flat = Math.hypot(toward[0] - out[0], toward[2] - out[2]) || 1;
-  const step = Math.min(0.12, flat / 3);
-  return [a.pos, out, [out[0] + ((toward[0] - out[0]) / flat) * step, floorY, out[2] + ((toward[2] - out[2]) / flat) * step]];
+  const along = (step: number, y: number): Vec => [out[0] + ((toward[0] - out[0]) / flat) * step, y, out[2] + ((toward[2] - out[2]) / flat) * step];
+  if (a.normal[1] < 0.5) return [a.pos, out, along(Math.min(0.12, flat / 3), floorY)];
+  // Out of a floor box: first over its top (an outlet is up to 0.3 m from the edge), then down.
+  const edge = Math.min(0.3, flat * 0.6);
+  return [a.pos, along(0.02, a.pos[1] + 0.03), along(edge, a.pos[1] + 0.012), along(edge + Math.min(0.05, flat * 0.1), floorY)];
 }
 
 /** The points on the floor of the open door, when the two places are in different rooms. */
