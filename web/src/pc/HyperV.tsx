@@ -36,6 +36,13 @@ export function HyperVManager({ pc, windowID }: { pc: LabPC; windowID: number })
   const { vms, error } = useVms(pc);
   const [selectedID, select] = useState<string | null>(null);
   const selected = vms.find((vm) => vm.id === selectedID) ?? null;
+  // A machine that appears (made by the wizard) is selected, as in the real console.
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const fresh = seen.current && vms.find((vm) => !seen.current!.has(vm.id));
+    if (fresh) select(fresh.id);
+    seen.current = new Set(vms.map((vm) => vm.id));
+  }, [vms]);
   const host = pc.backend.hostname;
   const { unavailable } = pc.backend.vms;
   const run = (title: string, request: () => Promise<void>) => void pc.attempt(windowID, title, request);

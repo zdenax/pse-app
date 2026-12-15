@@ -215,7 +215,10 @@ function WindowFrame({ pc, item, z, isActive }: { pc: LabPC; item: DesktopWindow
       desktop.requestClose(item.id);
     } else if (event.key === "Tab" && !event.defaultPrevented) {
       // Tab goes round inside the window, as in a Windows dialog.
-      const list = [...frame.current!.querySelectorAll<HTMLElement>(`.pc-window-body ${focusable}`)].filter((element) => element.offsetParent !== null);
+      const list = [...frame.current!.querySelectorAll<HTMLElement>(`.pc-window-body ${focusable}`)].filter(
+        // Hidden ones out, and a radio group is one stop: its checked button (arrows move inside).
+        (element) => element.offsetParent !== null && !(element instanceof HTMLInputElement && element.type === "radio" && !element.checked && frame.current!.querySelector(`input[type=radio][name="${element.name}"]:checked`)),
+      );
       if (list.length === 0) return;
       const at = list.indexOf(document.activeElement as HTMLElement);
       const next = event.shiftKey ? (at <= 0 ? list.length - 1 : at - 1) : at === list.length - 1 ? 0 : at + 1;

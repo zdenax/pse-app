@@ -952,16 +952,53 @@
   display: flex;
   align-items: center;
   height: 16px;
+  padding-left: 2px;
   white-space: nowrap;
   outline: none;
 }
+/* Dotted connector lines of a Win32 tree view, as in the real dialog. */
+.putty-guide,
+.putty-elbow {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.putty-guide.line::before,
+.putty-elbow::before,
+.putty-elbow::after {
+  content: "";
+  position: absolute;
+  background: repeating-linear-gradient(to bottom, #a0a0a0 0 1px, transparent 1px 2px);
+}
+.putty-guide.line::before,
+.putty-elbow::before {
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+.putty-elbow.last::before {
+  bottom: 8px;
+}
+.putty-tree li:first-child .putty-elbow::before {
+  top: 8px;
+}
+.putty-elbow::after {
+  left: 8px;
+  top: 7px;
+  width: 8px;
+  height: 1px;
+  background: repeating-linear-gradient(to right, #a0a0a0 0 1px, transparent 1px 2px);
+}
 .putty-twig {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
   width: 9px;
   height: 9px;
-  margin-right: 5px;
+  margin: 0 5px 0 -13px;
   font-size: 9px;
   line-height: 1;
   color: #444;

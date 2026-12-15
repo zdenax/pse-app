@@ -29,13 +29,19 @@ export interface TreeRow {
   parent: string | null;
   hasChildren: boolean;
   open: boolean;
+  /** The last child of its parent: its line ends here. */
+  last: boolean;
+  /** For each level above: the line of that level goes on below this row. */
+  guides: boolean[];
 }
 
 /** Visible rows, top to bottom. */
-export function treeRows(closed: ReadonlySet<string>, nodes = categories, depth = 0, parent: string | null = null): TreeRow[] {
-  return nodes.flatMap(({ name, children = [] }) => {
+export function treeRows(closed: ReadonlySet<string>, nodes = categories, depth = 0, parent: string | null = null, guides: boolean[] = []): TreeRow[] {
+  return nodes.flatMap(({ name, children = [] }, i) => {
     const open = children.length > 0 && !closed.has(name);
-    return [{ name, depth, parent, hasChildren: children.length > 0, open }, ...(open ? treeRows(closed, children, depth + 1, name) : [])];
+    const last = i === nodes.length - 1;
+    const row: TreeRow = { name, depth, parent, hasChildren: children.length > 0, open, last, guides };
+    return [row, ...(open ? treeRows(closed, children, depth + 1, name, [...guides, !last]) : [])];
   });
 }
 

@@ -63,7 +63,18 @@ export function PuttyConfig({
 
   const props: PanelProps = { settings, set, pc, windowID };
   return (
-    <form className="w32 putty" onSubmit={submit}>
+    <form
+      className="w32 putty"
+      onSubmit={submit}
+      onKeyDown={(event) => {
+        // Enter anywhere means the default button, as in the real dialog (text fields do it themselves).
+        const target = event.target as HTMLElement;
+        if (event.key === "Enter" && (target.tagName === "LI" || (target instanceof HTMLInputElement && /^(radio|checkbox)$/.test(target.type)))) {
+          event.preventDefault();
+          event.currentTarget.requestSubmit();
+        }
+      }}
+    >
       <div className="putty-main">
         <div className="putty-categories">
           <span id={`putty-tree-${windowID}`}>Category:</span>
@@ -90,10 +101,14 @@ export function PuttyConfig({
                 aria-expanded={row.hasChildren ? row.open : undefined}
                 data-name={row.name}
                 tabIndex={row.name === category ? 0 : -1}
-                style={{ paddingLeft: 4 + row.depth * 15 }}
+
                 onClick={() => show(row.name)}
                 onDoubleClick={() => row.hasChildren && toggle(row.name)}
               >
+                {row.guides.map((line, k) => (
+                  <span key={k} className={line ? "putty-guide line" : "putty-guide"} aria-hidden="true" />
+                ))}
+                <span className={row.last ? "putty-elbow last" : "putty-elbow"} aria-hidden="true" />
                 <span
                   className={row.hasChildren ? "putty-twig box" : "putty-twig"}
                   aria-hidden="true"
