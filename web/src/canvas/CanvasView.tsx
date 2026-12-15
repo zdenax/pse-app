@@ -21,6 +21,9 @@ import type { Point, Rect } from "./geom";
 import { containsPoint } from "./geom";
 import { ClickCounter, CanvasInput, browserScheduler, type CanvasInputHost, type CanvasViewportLike, type MenuEntry } from "./input";
 import { tooltipLayout } from "./overlay";
+import { CardButtons } from "./rack-controls";
+import type { RackFolding } from "./rack-folding";
+import { panToShow } from "./rack-view";
 import { stpMarkers, type PacketSource, type PortStateMap } from "./packet-animation";
 import { cableStyle, cssColor, resolvePalette } from "./palette";
 import { PendingCable } from "./render/cables";
@@ -59,6 +62,8 @@ export interface CanvasViewProps {
   animatePackets?: boolean;
   /** Spanning-tree state of every port, key "deviceID|portID"; blocking ports get a marker. */
   portStates?: (project: Project) => PortStateMap;
+  /** Which cabinets of the room are unfolded; without it the room is ignored. */
+  folding?: RackFolding;
 }
 
 interface Observable {
@@ -124,6 +129,7 @@ function templateIDFromDrop(data: DataTransfer, type: string): string | null {
 }
 
 const emptySet: ReadonlySet<string> = new Set();
+const noFolding: Observable = { version: 0, subscribe: () => () => {} };
 
 // Geometry must measure text with the browser's font engine before the first scene is built.
 installBrowserMeasurer();
@@ -136,6 +142,7 @@ export function CanvasView({
   packets,
   animatePackets = true,
   portStates,
+  folding,
 }: CanvasViewProps) {
   useEffect(() => trackTemplateDrags(templateDragType), [templateDragType]);
   useVersion(store);
@@ -144,17 +151,17 @@ export function CanvasView({
   const palette = resolvePalette(dark);
 
   const [cache] = useState(() => new SceneCache());
-  const input = useMemo(
-    () =>
-      new CanvasInput({
-        store,
-        viewport,
-        scene: () => cache.scene(store.project, store.viewMode),
-        scheduler: browserScheduler,
-      }),
-    [store, viewport, cache],
-  );
-  input.host = host ?? {};
+  const input = useMemo(() => {
+    const created: CanvasInput = new CanvasInput({
+      store,
+      viewport,
+      scene: () =>
+        cache.scene(store.project, store.viewMode, folding?.expanded, created.interaction.kind === "draggingItems"),
+      scheduler: browserScheduler,
+    });
+    return created;
+  }, [store, viewport, cache, folding]);
+  useVersion(folding ?? noFolding);
   useVersion(input);
   useEffect(() => () => input.dispose(), [input]);
 
@@ -165,19 +172,19 @@ export function CanvasView({
   const gridID = useId().replace(/:/g, "");
 
   const project = store.project;
-  const scene = cache.scene(project, store.viewMode);
+  const scene = input.scene;
   const zoom = viewport.clampedZoom;
   const offset = viewport.offset;
   const viewSize = viewport.viewSize;
 
   // The viewport learns the content extent from the scene.
   useEffect(() => {
-    const provider = () => cache.scene(store.project, store.viewMode).contentBounds;
+    const provider = () => input.scene.contentBounds;
     viewport.contentBoundsProvider = provider;
     return () => {
       if (viewport.contentBoundsProvider === provider) viewport.contentBoundsProvider = null;
     };
-  }, [viewport, store, cache]);
+  }, [viewport, input]);
 
   // Report the visible size; the first layout brings a freshly opened project into view.
   useEffect(() => {
@@ -189,7 +196,7 @@ export function CanvasView({
       viewport.setViewSize(size);
       if (!didInitialLayout && size.width > 1 && size.height > 1) {
         didInitialLayout = true;
-        const content = cache.scene(store.project, store.viewMode).contentBounds;
+        const content = input.scene.contentBounds;
         const untouched = viewport.zoom === 1 && viewport.offset.x === 0 && viewport.offset.y === 0;
         const visible = { x: 0, y: 0, ...size };
         if (untouched && content && !containsRect(visible, content)) viewport.fit();
@@ -200,7 +207,7 @@ export function CanvasView({
     const observer = new ResizeObserver(report);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [viewport, store, cache]);
+  }, [viewport, input]);
 
   const viewPointOf = (event: { clientX: number; clientY: number }): Point => {
     const element = hostRef.current;
@@ -212,6 +219,58 @@ export function CanvasView({
   const focusCanvas = useCallback(() => {
     hostRef.current?.focus({ preventScroll: true });
   }, []);
+
+  // MARK: Cabinets of the room
+
+  const reveal = useCallback(
+    (rect: Rect | undefined) => {
+      if (!rect) return;
+      // The fold-all buttons of the shell stand at the bottom edge.
+      const { width, height } = viewport.viewSize;
+      viewport.pan(panToShow(viewport.viewRect(rect), { width, height: height - 32 }));
+    },
+    [viewport],
+  );
+  const toggleCard = useCallback(
+    (id: string) => {
+      folding?.toggle(id);
+      reveal(input.scene.card(id)?.frame);
+      // Something else is under the resting pointer now.
+      input.pointerMoved(input.pointerView);
+    },
+    [folding, input, reveal],
+  );
+  // A click must not pan the view: the second click of a double-click would miss.
+  const focusedByMouse = useRef(false);
+  input.host = {
+    ...host,
+    toggleCard,
+    focusCard: (id) => {
+      focusedByMouse.current = true;
+      hostRef.current?.querySelector<HTMLElement>(`[data-card-button="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+      focusedByMouse.current = false;
+    },
+  };
+
+  // A device selected elsewhere (inspector, 3D room) is found here: its cabinet unfolds.
+  const onlySelected = store.selection.length === 1 && store.selection[0].kind === "device" ? store.selection[0].id : null;
+  const hasRoom = project.room !== undefined;
+  useEffect(() => {
+    if (onlySelected === null || !hasRoom || !folding || store.viewMode !== "physical") return;
+    const unfolded = folding.reveal(onlySelected);
+    const bounds = input.scene.node(onlySelected)?.bounds;
+    if (!bounds) return;
+    // A device pressed on the canvas itself must not move away from the pointer.
+    if (unfolded || input.interaction.kind === "idle") reveal(bounds);
+  }, [onlySelected, hasRoom, folding, store, input, viewport, reveal]);
+
+  // With a room the two views are laid out differently, so the other one is shown whole.
+  const shownMode = useRef(store.viewMode);
+  useEffect(() => {
+    if (shownMode.current === store.viewMode) return;
+    shownMode.current = store.viewMode;
+    if (hasRoom && folding) viewport.fit();
+  }, [store.viewMode, hasRoom, folding, viewport]);
 
   // Wheel and Safari pinch need non-passive native listeners to stop the page from scrolling.
   useEffect(() => {
@@ -409,6 +468,20 @@ export function CanvasView({
     return emptySet;
   }, [hover]);
 
+  const selectedCards = useMemo<ReadonlySet<string>>(() => {
+    if (scene.cards.length === 0 || selection.length === 0) return emptySet;
+    const result = new Set<string>();
+    for (const id of selected.devices) {
+      const card = scene.foldedCard(id);
+      if (card) result.add(card.group.id);
+    }
+    for (const link of project.links) {
+      const card = selected.links.has(link.id) ? scene.foldedCard(link.a.deviceID) : undefined;
+      if (card && card === scene.foldedCard(link.b.deviceID)) result.add(card.group.id);
+    }
+    return result;
+  }, [scene, project, selection, selected]);
+
   const pendingPort = store.pendingPort;
   let hoverPort: PortRef | null = null;
   let hoverPortRejected = false;
@@ -429,6 +502,8 @@ export function CanvasView({
     hoverPortRejected,
     rejectedPort: input.rejectedPort,
     hoverLinks,
+    selectedCards,
+    hoverToggle: hover.kind === "card" && hover.toggle ? hover.id : null,
     editingDevice: editing?.target.kind === "hostname" ? editing.target.id : null,
     editingAnnotation: editing?.target.kind === "annotation" ? editing.target.id : null,
   };
@@ -503,6 +578,20 @@ export function CanvasView({
         {showEmptyHint && <EmptyHint text={CanvasStrings.emptyCanvasHint} size={viewSize} palette={palette} />}
         {tooltip && <Tooltip layout={tooltip} palette={palette} />}
       </svg>
+      {scene.cards.length > 0 && (
+        <CardButtons
+          cards={scene.cards}
+          viewport={viewport}
+          onToggle={toggleCard}
+          onFocus={(card) => {
+            if (!focusedByMouse.current) reveal(card.frame);
+          }}
+          onEscape={() => {
+            focusCanvas();
+            input.cancelCurrentOperation();
+          }}
+        />
+      )}
       <Banners
         feedback={input.feedback}
         pendingHint={pendingPort ? CanvasStrings.pendingHint : null}

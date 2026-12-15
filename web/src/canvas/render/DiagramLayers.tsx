@@ -9,6 +9,7 @@ import type { Palette } from "../palette";
 import type { DiagramScene } from "../scene";
 import { AnnotationView, BundleLayer, CableDecorations, CableLayer } from "./cables";
 import { NodeHeader, NodeSelection, PanelLabels, PanelView, PortHighlights } from "./nodes";
+import { CardLayer } from "./racks";
 import { n } from "./svg";
 
 /** Everything that varies between "live canvas", "dark canvas" and "export" for one drawing. */
@@ -29,6 +30,10 @@ export interface RenderOptions {
   /** Port that just refused a click. */
   rejectedPort: PortRef | null;
   hoverLinks: ReadonlySet<string>;
+  /** Folded cards that hide something selected. */
+  selectedCards: ReadonlySet<string>;
+  /** Card whose fold / unfold button is under the pointer. */
+  hoverToggle: string | null;
   /** Device whose hostname is being edited inline (the text is hidden under the editor). */
   editingDevice: string | null;
   editingAnnotation: string | null;
@@ -49,6 +54,8 @@ export function exportOptions(palette: Palette): RenderOptions {
     hoverPortRejected: false,
     rejectedPort: null,
     hoverLinks: emptySet,
+    selectedCards: emptySet,
+    hoverToggle: null,
     editingDevice: null,
     editingAnnotation: null,
   };
@@ -133,6 +140,17 @@ export const DiagramLayers = memo(function DiagramLayers({
       isExport={o.isExport}
     />
   );
+  const cards = (expanded: boolean) =>
+    scene.cards.length > 0 && (
+      <CardLayer
+        cards={scene.cards}
+        expanded={expanded}
+        palette={palette}
+        selectedCards={o.selectedCards}
+        hoverToggle={o.hoverToggle}
+        isExport={o.isExport}
+      />
+    );
   const bundles = (
     <BundleLayer bundles={scene.bundles} palette={palette} selectedLinks={o.selectedLinks} isExport={o.isExport} />
   );
@@ -142,8 +160,10 @@ export const DiagramLayers = memo(function DiagramLayers({
       {physical ? (
         <>
           {/* Panels at the bottom, cables plugged into them, then names, then cable labels. */}
+          {cards(true)}
           <g>{indices.map(body)}</g>
           {cables}
+          {cards(false)}
           <g>{indices.map(header)}</g>
           <CableDecorations
             links={scene.links}
