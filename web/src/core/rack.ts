@@ -1,4 +1,4 @@
-// Model of the lab room (3D učebna): wall racks with U slots, floor boxes, desks and the fixed
+// Model of the lab room (3D učebna): wall racks with U slots, outlet groups, desks and the fixed
 // wiring outlet -> patch panel. Pure data and pure functions; the project keeps it in `Project.room`.
 
 import type { DeviceCategory } from "./model";
@@ -25,6 +25,7 @@ export interface Rack {
   top: string[];
 }
 
+/** The outlets of one desk ("PK7"). Group `i` belongs to desk `i`. */
 export interface FloorBox {
   id: string;
   outlets: string[];
@@ -35,15 +36,27 @@ export interface Desk {
   x: number;
   z: number;
   rotation: number;
-  seats: { outlet?: string; deviceID?: string }[];
+  seats: Seat[];
 }
 
-/** The fixed cable from a wall/floor outlet to the BACK port `panelPort` of the panel in `rackID`. */
+/** One place at a desk: the PC and the virtual machines running on it. From the left as the people sit. */
+export interface Seat {
+  outlet?: string;
+  deviceID?: string;
+  vms?: string[];
+}
+
+/** The fixed cable from an outlet to the BACK port `panelPort` of the panel in `rackID`. */
 export interface OutletMapping {
   outlet: string;
   rackID: string;
   /** 1-based; the same number on the front and the back side. */
   panelPort: number;
+  /**
+   * The panel itself, for an outlet that does not end in the main panel of the rack (the second panel
+   * of IDF70.6). Absent = the main panel, see `outletPanel` in desk-panel.ts.
+   */
+  panelDeviceID?: string;
   /** True while the mapping is a guess. */
   estimate: boolean;
 }
@@ -84,7 +97,7 @@ export function unitHeight(device: { templateID: string; category: DeviceCategor
 }
 
 /** Virtual machines and small desktop boxes: they have no 19" ears. */
-const notRackMountable = new Set(["hyperv-host", "hyperv-vswitch", "opnsense-vm", "mikrotik-hap-lite", "ubiquiti-edgerouter-x"]);
+const notRackMountable = new Set(["lab-pc", "hyperv-host", "hyperv-vswitch", "opnsense-vm", "mikrotik-hap-lite", "ubiquiti-edgerouter-x"]);
 
 /** Whether the device may stand in a rack (or lie on top of one). `id` of a template = `templateID` of a device. */
 export function isRackMountable(device: { templateID: string; category: DeviceCategory }): boolean {
@@ -215,7 +228,7 @@ export function validateRoom(room: LabRoom, deviceIDs: ReadonlySet<string>, heig
     if (!Number.isInteger(map.panelPort) || map.panelPort < 1 || map.panelPort > panelPortCount) {
       issues.push(`Zásuvka ${map.outlet}: port ${map.panelPort} panelu neexistuje.`);
     }
-    const key = `${map.rackID}/${map.panelPort}`;
+    const key = `${map.rackID}/${map.panelDeviceID ?? "main"}/${map.panelPort}`;
     if (seenPorts.has(key)) issues.push(`Zadní port ${map.panelPort} panelu ${map.rackID} je obsazen víckrát.`);
     seenPorts.add(key);
   }

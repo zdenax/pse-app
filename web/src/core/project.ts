@@ -141,6 +141,21 @@ export function portIndexOf(device: Device, portID: string): number | undefined 
   return index < 0 ? undefined : index;
 }
 
+/** A pass-through patch panel: front port N is wired to back port N. null for any other device. */
+export function panelSides(device: Device): { front: Port[]; back: Port[] } | null {
+  if (device.category !== "patch panel") return null;
+  const front = device.ports.filter((port) => port.groupIndex === 0);
+  const back = device.ports.filter((port) => port.groupIndex === 1);
+  return front.length > 0 && front.length === back.length && device.ports.length === front.length * 2 ? { front, back } : null;
+}
+
+/** Both ends of a cable on one device make sense only on a pass-through panel (outlet 101 patched to a console). */
+export function isCableWithinDevice(project: Project, a: PortRef, b: PortRef): boolean {
+  if (a.deviceID !== b.deviceID) return false;
+  const device = findDevice(project, a.deviceID);
+  return !device || panelSides(device) === null;
+}
+
 /** Reference to one of the device's ports. */
 export function refOf(device: Device, port: Port): PortRef {
   return { deviceID: device.id, portID: port.id };
