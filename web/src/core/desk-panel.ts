@@ -130,15 +130,18 @@ export interface DeskPanelPort {
   target?: PortRef;
 }
 
-const pcLabels = ["COM1", "COM2", "LAN1", "LAN2"];
-/** Port names of the PC behind the four desk panel ports; a PC from an older project has no serial ports. */
+const pcLabels = ["Rack", "COM1", "COM2", "COM3"];
+/**
+ * Port names of the PC behind the four desk panel ports; a PC from an older project has no serial ports. The
+ * card for the Internet is not on the panel, it has its own cable to the school network.
+ */
 const pcPortNames: Record<string, (string | null)[]> = {
-  [labPCID]: pcLabels,
-  "hyperv-host": [null, null, "NIC Internet", "NIC Rack"],
+  [labPCID]: ["LAN2", "COM1", "COM2", "COM3"],
+  "hyperv-host": ["NIC Rack", null, null, null],
 };
-/** First panel port of the left PC, of the outlets and of the right PC. ESTIMATE: the labels on the real panel were not read. */
-const firstPort = { left: 1, outlets: 5, right: 21 };
-const maxOutlets = firstPort.right - firstPort.outlets;
+/** First panel port of the outlets and of the two PCs, from photos of the real panel. ESTIMATE: 17...20 is the left PC. */
+const firstPort = { outlets: 1, left: 17, right: 21 };
+const maxOutlets = firstPort.left - firstPort.outlets;
 
 /** Ports 1...24 of the panel on the desk; empty for an unknown desk. */
 export function deskPanelPorts(project: Project, deskID: string): DeskPanelPort[] {
@@ -161,8 +164,8 @@ export function deskPanelPorts(project: Project, deskID: string): DeskPanelPort[
   return ports;
 }
 
-/** The seat (0 = left, 1 = right) whose PC belongs to the port; null for the outlets in between. */
-export const seatOfPanelPort = (port: number): 0 | 1 | null => (port < firstPort.outlets ? 0 : port >= firstPort.right ? 1 : null);
+/** The seat (0 = left, 1 = right) whose PC belongs to the port; null for the outlets. */
+export const seatOfPanelPort = (port: number): 0 | 1 | null => (port >= firstPort.right ? 1 : port >= firstPort.left ? 0 : null);
 
 const deskPortsByTarget = new WeakMap<Project, Map<string, { deskID: string; port: number }>>();
 

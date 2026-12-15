@@ -179,7 +179,7 @@ describe("hands: cables", () => {
     expect(outlet.ref).toEqual(ref(store, "IDF70.2-PP", "B5"));
     expect(outletLines(store.project, "70.041")).toEqual(["70.041 → IDF70.2 port 5", "volná"]);
 
-    expect(listedPorts(store.project, id("PC03"))).toHaveLength(4); // COM1, COM2, LAN1, LAN2
+    expect(listedPorts(store.project, id("PC03"))).toHaveLength(5); // COM1, COM2, COM3, LAN1, LAN2
     const nic = listedPorts(store.project, id("PC03")).find((p) => p.portID === ref(store, "PC03", "LAN2").portID)!;
     expect(hands.clickPort(nic)).toEqual({ ok: true, message: "" });
     expect(hands.pending).toEqual(nic);
@@ -268,13 +268,14 @@ describe("panel on a desk", () => {
 
   test("each port says what it is and what is in it; without a target it says why", () => {
     const { store, id } = lab();
-    expect(lines(store, "S6", 17)).toEqual(["70.101 → IDF70.1 port 17", "volná"]);
-    expect(lines(store, "S6", 1)).toEqual(["COM1 – PC11", "volný"]);
+    expect(lines(store, "S6", 13)).toEqual(["70.101 → IDF70.1 port 17", "volná"]);
+    expect(lines(store, "S6", 17)).toEqual(["Rack – PC11", "volný"]);
+    expect(lines(store, "S6", 18)).toEqual(["COM1 – PC11", "volný"]);
     expect(lines(store, "K1", 13)).toEqual(["Port 13", "na tento port není nic vyvedené"]);
     expect(deskPanelRows(store.project, "K1")).toHaveLength(12); // blank ports are not listed
-    store.connect(ref(store, "PC11", "COM1"), deskPanelPorts(store.project, "S6")[16].target!);
-    expect(lines(store, "S6", 1)[1]).toBe("zapojeno: zásuvka 70.101");
-    expect(lines(store, "S6", 17)[1]).toBe("zapojeno: PC11 COM1");
+    store.connect(ref(store, "PC11", "COM1"), deskPanelPorts(store.project, "S6")[12].target!);
+    expect(lines(store, "S6", 18)[1]).toBe("zapojeno: zásuvka 70.101");
+    expect(lines(store, "S6", 13)[1]).toBe("zapojeno: PC11 COM1");
     store.removeDevices([id("PC12"), id("IDF70.1-PP")]);
     expect(lines(store, "S6", 21)).toEqual(["Port 21", "počítač z tohoto místa v projektu není"]);
     expect(lines(store, "S6", 5)[1]).toBe("ve skříni není patch panel");
@@ -282,9 +283,11 @@ describe("panel on a desk", () => {
 
   test("a PC port and the back port behind an outlet are drawn at the port of the desk panel", () => {
     const { store } = lab();
-    expect(deskPortOf(store.project, ref(store, "IDF70.1-PP", "B17"))).toEqual({ deskID: "S6", port: 17 });
-    expect(deskPortOf(store.project, ref(store, "PC12", "LAN2"))).toEqual({ deskID: "S6", port: 24 });
-    expect(deskPortOf(store.project, ref(store, "IDF70.6-PP1", "B8"))).toEqual({ deskID: "K1", port: 12 });
+    expect(deskPortOf(store.project, ref(store, "IDF70.1-PP", "B17"))).toEqual({ deskID: "S6", port: 13 });
+    expect(deskPortOf(store.project, ref(store, "PC12", "LAN2"))).toEqual({ deskID: "S6", port: 21 });
+    expect(deskPortOf(store.project, ref(store, "PC12", "COM3"))).toEqual({ deskID: "S6", port: 24 });
+    expect(deskPortOf(store.project, ref(store, "PC12", "LAN1"))).toBeNull(); // the Internet card is not on the panel
+    expect(deskPortOf(store.project, ref(store, "IDF70.6-PP1", "B8"))).toEqual({ deskID: "K1", port: 8 });
     expect(deskPortOf(store.project, ref(store, "IDF70.1-PP", "F17"))).toBeNull();
     expect(deskPortOf(store.project, ref(store, "IDF70.1-PP", "B24"))).toBeNull(); // the console of SW1, behind the rack
   });
@@ -292,10 +295,10 @@ describe("panel on a desk", () => {
   test("COM1 -> 101 on the desk, 101 -> 24 in the rack: the PC has the console of SW1, undo and redo", () => {
     const { store, hands } = lab();
     const ports = deskPanelPorts(store.project, "S6");
-    const com = ports[0].target!;
+    const com = ports[17].target!;
     hands.clickPort(com);
     expect(otherSide(store.project, hands.pending!)).toBeNull(); // a PC port leads nowhere fixed
-    expect(hands.clickPort(ports[16].target!).ok).toBe(true);
+    expect(hands.clickPort(ports[12].target!).ok).toBe(true);
     // Back at the rack: the hint says where the other end of the outlet is.
     hands.clickPort(ref(store, "IDF70.1-PP", "F17"));
     expect(otherSide(store.project, hands.pending!)).toBe("Na stole: 70.101, stůl S6 (PK7)");
@@ -310,10 +313,10 @@ describe("panel on a desk", () => {
 
   test("holding a cable from an outlet, the hint names the rack", () => {
     const { store, hands } = lab();
-    hands.clickPort(deskPanelPorts(store.project, "S6")[16].target!);
+    hands.clickPort(deskPanelPorts(store.project, "S6")[12].target!);
     expect(hints(store, hands)[0]).toBe("V racku: IDF70.1, port 17");
     hands.cancel();
-    hands.clickPort(deskPanelPorts(store.project, "K1")[4].target!);
+    hands.clickPort(deskPanelPorts(store.project, "K1")[0].target!);
     expect(hints(store, hands)[0]).toBe("V racku: IDF70.6, panel PP1, port 1");
   });
 
@@ -335,6 +338,7 @@ test("hints name only what can be done now", () => {
   expect(keys(null)).toEqual(["sklad"]);
   expect(keys({ kind: "device", deviceID: id("IDF70.1-SW1") })).toEqual(["vzít", "konzole", "sklad"]);
   expect(keys({ kind: "device", deviceID: id("IDF70.1-PP") }, false)).toEqual(["vzít", "sklad"]);
+  expect(keys({ kind: "pc", deviceID: id("PC11") })).toEqual(["porty počítače", "sednout k počítači", "sklad"]);
   const port = ref(store, "IDF70.1-SW1", "Fa0/1");
   expect(keys({ kind: "port", ref: port })).toEqual(["začít kabel", "vzít", "konzole", "sklad"]);
   hands.clickPort(port);

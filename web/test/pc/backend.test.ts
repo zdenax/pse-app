@@ -228,7 +228,7 @@ describe("NetSketch backend on the lab 7.07", () => {
     const session = await backend.openSerial("COM1", serial, events);
     session.write("\r");
     expect(events.out.join("")).not.toContain("IDF70.1-SW1"); // nothing plugged in yet
-    store.connect(ports[0].target!, ports[16].target!);
+    store.connect(ports[17].target!, ports[12].target!); // COM1 and 70.101
     store.connect(ref(store, "IDF70.1-PP", "F17"), ref(store, "IDF70.1-PP", "F24"));
     session.write("\r");
     expect(events.out.join("")).toContain("IDF70.1-SW1");

@@ -129,7 +129,7 @@ export function createNetsketchBackend(store: ProjectStoreAPI, deviceID: string,
   /** COM ports of the device; a PC of an older room has none in the model, the real one has two. */
   const portNames = () => {
     const named = store.project.devices.find((device) => device.id === deviceID)?.ports.map((port) => port.name).filter((name) => /^COM\d+$/.test(name));
-    return named?.length ? named : ["COM1", "COM2"];
+    return named?.length ? named : ["COM1", "COM2", "COM3"];
   };
 
   return {

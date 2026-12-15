@@ -338,7 +338,11 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
       if (desk.teacher) teacherDesk(kit, m);
       else studentDesk(kit, m, rand);
       panelBox(kit, m);
-      kit.plane(faces, colors.white, w, h, 0, deskSize.h + boxH / 2, faceZ, -tilt, 0, [0, 1 - (i + 1) / desks.length, 1, 1 - i / desks.length]);
+      const v = (px: number) => 1 - (i + px / panelRow) / desks.length;
+      kit.plane(faces, colors.white, w, h, 0, deskSize.h + boxH / 2, faceZ, -tilt, 0, [0, v(deskPanelFace.height), 1, v(0)]);
+      // The taped label of the PC ports lies on the lid, right above them.
+      const [from, to] = tapeSpan.map((px) => px / deskPanelFace.width);
+      kit.plane(faces, colors.white, (to - from) * w, tapeM, ((from + to) / 2 - 0.5) * w, deskSize.h + boxH + 0.0015, faceZ - tapeM / 2, -1.45, 0, [from, v(panelRow), to, v(deskPanelFace.height)]);
     });
     const hit = (geometry: BoxGeometry, y: number, z: number, rx: number, data: object) => {
       const mesh = new Mesh(geometry);
@@ -367,14 +371,34 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   return { pcs, screens, panels, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.screen || mesh.material === m.desktop) };
 }
 
-/** The faces of the panels of all desks under each other in one picture, so they cost one draw call. */
+/** Depth of the taped label on the lid of the panel box, in metres and in pixels of the picture. */
+const tapeM = 0.015;
+const tapePx = Math.round((tapeM / deskPanel.w) * deskPanelFace.width);
+const panelRow = deskPanelFace.height + tapePx;
+/** The label reaches over the eight ports of the PCs. */
+const tapeSpan = [deskPanelFace.ports[16].x - 10, deskPanelFace.ports[23].x + deskPanelFace.ports[23].w + 10];
+
+/** The faces of the panels of all desks, each with its taped label below it, in one picture: one draw call for all. */
 function panelFacesCanvas(project: Project, desks: DeskPlacement[]): HTMLCanvasElement {
   const { width, height, ports } = deskPanelFace;
-  return paint(width, height * Math.max(1, desks.length), (ctx) => {
+  return paint(width, panelRow * Math.max(1, desks.length), (ctx) => {
     for (const desk of desks) {
       const labels = deskPanelPorts(project, desk.id);
-      drawFace(ctx, { ...deskPanelFace, ports: ports.map((port, i) => ({ ...port, label: labels[i].label, blank: labels[i].kind === "empty" })) });
-      ctx.translate(0, height);
+      drawFace(ctx, { ...deskPanelFace, ports: ports.map((port, i) => ({ ...port, label: labels[i].kind === "outlet" ? labels[i].label : "", blank: labels[i].kind === "empty" })) });
+      ctx.fillStyle = "#e9e6d8";
+      ctx.fillRect(tapeSpan[0], height, tapeSpan[1] - tapeSpan[0], tapePx);
+      ctx.fillStyle = "#1d1f22";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `600 ${Math.round(tapePx * 0.56)}px "Barlow Semi Condensed", "Arial Narrow", sans-serif`;
+      ports.forEach(({ w }, i) => {
+        if (labels[i].kind !== "pc") return;
+        const cell = tapeSpan[0] + (i - 16) * ((tapeSpan[1] - tapeSpan[0]) / 8); // eight equal boxes, as printed
+        ctx.fillText(labels[i].label, cell + (tapeSpan[1] - tapeSpan[0]) / 16, height + tapePx * 0.54, w * 0.95);
+        if (i > 16) ctx.fillRect(cell - 1, height + tapePx * 0.2, 2, tapePx * 0.6);
+      });
+      ctx.textAlign = "start";
+      ctx.translate(0, panelRow);
     }
   });
 }
@@ -521,12 +545,11 @@ function pcMesh(device: Device, desk: DeskPlacement, seat: SeatPlacement, body: 
   const z = seat.pcZ;
   mesh.position.set(seat.pcX, y, z);
   mesh.rotation.y = desk.facing === 1 ? 0 : Math.PI;
-  const outlet = seat.outlet ? `, zásuvka ${seat.outlet}` : "";
   const info: DeviceMeshInfo = {
     deviceID: device.id,
     hostname: device.hostname,
     model: `${device.vendor} ${device.model}`.trim(),
-    location: `${desk.teacher ? "katedra" : `stůl ${desk.id}`}, ${desk.boxID}${outlet}`,
+    location: `${desk.teacher ? "katedra" : `stůl ${desk.id}`}, ${desk.boxID}`,
     rackID: desk.boxID,
     u: 0,
     sizeU: 0,
@@ -541,8 +564,8 @@ function pcMesh(device: Device, desk: DeskPlacement, seat: SeatPlacement, body: 
   kit.at(seat.pcX, y, back, out === 1 ? 0 : Math.PI, () => { // seen from behind, +z is away from the PC
     const toPanel = (desk.x - seat.pcX) * out;
     const up = deskSize.h - 0.05 - y;
-    // COM1 and COM2 with light blue DB9 plugs, then the network cords: all go up to the panel on the desk.
-    for (const [i, [px, py]] of [[-0.035, 0.03], [-0.03, -0.045]].entries()) {
+    // COM1 to COM3 with light blue DB9 plugs, then the network cords: all go up to the panel on the desk.
+    for (const [i, [px, py]] of [[-0.035, 0.03], [-0.03, -0.045], [-0.033, -0.12]].entries()) {
       kit.round(m.satin, 0x7fc0e6, 0.036, 0.018, 0.035, 0.004, px, py, 0.018);
       kit.round(m.satin, 0x6db2dc, 0.022, 0.014, 0.02, 0.004, px, py, 0.042);
       cord(kit, m, 0x7fc0e6, [[px, py, 0.05], [px + 0.01, py - 0.02, 0.075], [px + 0.03, py + 0.06, 0.07 + i * 0.01], [toPanel * 0.2, up - 0.02, 0.04], [toPanel * 0.55, up, 0.02]], 0.0042);

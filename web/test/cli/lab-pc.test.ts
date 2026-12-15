@@ -79,7 +79,7 @@ describe("virtual machines", () => {
   /** PC11 (desk of PK7) with LAN2 -> 70.104 -> port 21 ("All") of the VM switch, a router in its port 1. */
   function wired() {
     const l = lab();
-    l.cord("S6", "LAN2", "70.104");
+    l.cord("S6", "Rack", "70.104");
     l.store.connect(l.at("IDF70.1-PP", "F20"), l.at("IDF70.1-VMSW", "Port 21"));
     l.store.connect(l.at("IDF70.1-R1", "Fa0/0"), l.at("IDF70.1-VMSW", "Port 1"));
     l.address("IDF70.1-R1", "Fa0/0", "10.1.1.1/24");
@@ -114,7 +114,7 @@ describe("virtual machines", () => {
 
   test("untagged machines share the network with the card of the PC; a machine in an access port needs no tag", () => {
     const { store, id, at, cord, address, ping } = lab();
-    cord("S6", "LAN2", "70.104");
+    cord("S6", "Rack", "70.104");
     store.connect(at("IDF70.1-PP", "F20"), at("IDF70.1-VMSW", "Port 2"));
     store.connect(at("IDF70.1-R1", "Fa0/0"), at("IDF70.1-VMSW", "Port 21"));
     addVirtualMachine(store, id("PC11"), "generic-pc", { network: "rack" });
