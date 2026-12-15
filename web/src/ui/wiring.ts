@@ -7,6 +7,7 @@ import { Catalog, ProjectStore } from "../core";
 import type { CatalogStorage } from "../core";
 import { CLI, CLISession } from "../cli";
 import { spanningTreePortStates } from "../cli/features/layer2/sim";
+import { livePorts } from "../cli/sim/live-ports";
 import { onPacketTrace } from "../cli/sim/trace-events";
 import { canvasExporters } from "../canvas/exporters";
 import type { AppWiring } from "./App";
@@ -81,5 +82,6 @@ export async function loadWiring(): Promise<AppWiring> {
     exporters: canvasExporters,
     packets: { subscribe: (listener) => onPacketTrace(listener) },
     portStates: (project) => spanningTreePortStates(project),
+    livePorts,
   };
 }

@@ -61,7 +61,8 @@ export const Toolbar = memo(function Toolbar() {
   const fileItems: MenuItem[] = [
     { label: "Nový projekt", shortcut: shortcutLabel("N"), onSelect: () => app.newDocument() },
     { label: "Otevřít…", shortcut: shortcutLabel("O"), onSelect: () => void app.openDocument() },
-    { label: "Uložit", shortcut: shortcutLabel("S"), onSelect: () => void app.save(), separatorBefore: true },
+    { label: "Načíst učebnu 7.07", onSelect: () => app.loadLab707(), separatorBefore: true },
+    { label: "Uložit", shortcut: shortcutLabel("S"), onSelect: () => void app.save() },
     { label: "Uložit jako…", shortcut: shortcutLabel("S", { shift: true }), onSelect: () => void app.saveAs() },
   ];
 
@@ -140,6 +141,15 @@ export const Toolbar = memo(function Toolbar() {
           </button>
         ))}
       </div>
+
+      <ToolButton
+        label="Učebna 3D"
+        help={`Zobrazit učebnu ve 3D (${shortcutLabel("3")})`}
+        pressed={app.room3d}
+        onClick={() => (app.room3d = !app.room3d)}
+      >
+        <span className="menu-button-text">Učebna 3D</span>
+      </ToolButton>
 
       <div className="tool-group">
         <ToolButton

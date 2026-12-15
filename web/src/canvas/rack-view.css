@@ -1,0 +1,33 @@
+/* Cards of the cabinets and desks (rack-controls.tsx) and the fold-all buttons (ui/CanvasHost.tsx). */
+
+.ns-card-buttons {
+  position: absolute;
+  inset: 0;
+  /* `clip`, not `hidden`: focusing a button outside the view must not scroll the layer. */
+  overflow: clip;
+  pointer-events: none;
+}
+
+.ns-card-button {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.ns-card-button:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.rack-controls {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+}

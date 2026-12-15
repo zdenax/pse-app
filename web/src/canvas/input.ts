@@ -60,6 +60,10 @@ export interface CanvasInputHost {
   openConsole?: (deviceID: string) => void;
   /** Whether the device has a console (defaults to true when `openConsole` is set). */
   canOpenConsole?: (deviceID: string) => boolean;
+  /** Folds or unfolds the card of a cabinet or a desk. */
+  toggleCard?: (id: string) => void;
+  /** Gives the keyboard focus to a card that was clicked. */
+  focusCard?: (id: string) => void;
 }
 
 /** What the primary pointer button is currently doing. */
@@ -176,6 +180,7 @@ export class CanvasInput {
   private _interaction: Interaction = { kind: "idle" };
   private _hover: CanvasHit = emptyHit;
   private hoverSince = 0;
+  private cardToggledAt = Number.NEGATIVE_INFINITY;
   private _pointerView: Point | null = null;
   private _isSpaceDown = false;
   private _rejectedPort: PortRef | null = null;
@@ -413,7 +418,7 @@ export class CanvasInput {
           }
           this.store.beginDrag();
           this._interaction = { kind: "draggingItems", startCanvas: interaction.startCanvas };
-          this.store.drag(this.store.selection, {
+          this.store.drag(this.movableSelection, {
             x: canvas.x - interaction.startCanvas.x,
             y: canvas.y - interaction.startCanvas.y,
           });
@@ -435,7 +440,7 @@ export class CanvasInput {
           this._interaction = { kind: "idle" };
           break;
         }
-        this.store.drag(this.store.selection, {
+        this.store.drag(this.movableSelection, {
           x: canvas.x - interaction.startCanvas.x,
           y: canvas.y - interaction.startCanvas.y,
         });
@@ -470,6 +475,12 @@ export class CanvasInput {
           case "empty":
             if (this.store.pendingPort !== null) this.store.cancelPendingPort();
             if (!finished.extending && this.store.selection.length > 0) this.store.clearSelection();
+            break;
+          case "card":
+            // A started cable stays: the other port may well be in this cabinet.
+            if (!finished.extending && this.store.selection.length > 0) this.store.clearSelection();
+            if (hit.toggle) this.toggleCard(hit.id);
+            else this.host.focusCard?.(hit.id);
             break;
           default:
             // A plain click on one of several selected objects narrows the selection to it.
@@ -523,7 +534,7 @@ export class CanvasInput {
     this._hover = next;
     this.hoverSince = this.scheduler.now();
     this.changed();
-    if (next.kind === "statusDot" || next.kind === "link" || next.kind === "bundleLabel") {
+    if (next.kind === "statusDot" || next.kind === "link" || next.kind === "bundleLabel" || next.kind === "card") {
       // Delayed tooltip: repaint once the delay has passed (if still hovering the same thing).
       this.later(tooltipDelay + 30, () => {
         if (hitsEqual(this._hover, next)) this.changed();
@@ -549,6 +560,8 @@ export class CanvasInput {
         return this.isPortBlocked(hover.ref) ? "not-allowed" : "pointer";
       case "statusDot":
         return "pointer";
+      case "card":
+        return hover.toggle ? "pointer" : "default";
       case "empty":
         return this.store.pendingPort !== null ? "crosshair" : "default";
       default:
@@ -566,6 +579,7 @@ export class CanvasInput {
       case "statusDot":
       case "link":
       case "bundleLabel":
+      case "card":
         return this.scheduler.now() - this.hoverSince >= tooltipDelay;
       default:
         return false;
@@ -601,7 +615,22 @@ export class CanvasInput {
     }
   }
 
+  /** The selection without devices whose place is given by their cabinet. */
+  private get movableSelection(): SelectionItem[] {
+    const scene = this.scene;
+    return this.store.selection.filter((item) => item.kind !== "device" || !scene.isInRoom(item.id));
+  }
+
+  private toggleCard(id: string): void {
+    // The second click of a double-click on the button would fold the card again.
+    if (this.scheduler.now() - this.cardToggledAt < 500) return;
+    this.cardToggledAt = this.scheduler.now();
+    this.host.toggleCard?.(id);
+  }
+
   private draggableItem(hit: CanvasHit): SelectionItem | null {
+    const deviceID = hitDeviceID(hit);
+    if (deviceID !== null && this.scene.isInRoom(deviceID)) return null;
     switch (hit.kind) {
       case "deviceHeader":
       case "devicePanel":
@@ -674,7 +703,7 @@ export class CanvasInput {
     const pointer = this._pointerView;
     if (!pending || !pointer) return null;
     const scene = this.scene;
-    const start = scene.portCenter(pending);
+    const start = scene.cableEnd(pending);
     if (!start) return null;
     let end = this.viewport.canvasPoint(pointer);
     const hover = this._hover;
@@ -700,6 +729,9 @@ export class CanvasInput {
         return true;
       case "bundleLabel":
         this.beginEditing({ kind: "bundleLabel", id: hit.bundleID });
+        return true;
+      case "card":
+        this.toggleCard(hit.id);
         return true;
       case "empty":
         if (this.store.pendingPort !== null) return false;
@@ -853,13 +885,17 @@ export class CanvasInput {
 
   /** Moves the selection by one grid step (or one point without snapping) as one undo step. */
   nudge(dx: number, dy: number): boolean {
-    if (this.store.selection.length === 0) return false;
+    const movable = this.movableSelection;
+    if (movable.length === 0) return false;
     const step = this.store.snapToGrid && this.store.gridSize > 0 ? this.store.gridSize : 1;
     const delta = { x: dx * step, y: dy * step };
     const store = this.store as ProjectStoreAPI & { moveSelection?: (delta: Point) => void };
     this.perform(() => {
-      if (typeof store.moveSelection === "function") store.moveSelection(delta);
-      else store.drag(store.selection, delta);
+      if (typeof store.moveSelection === "function" && movable.length === store.selection.length) {
+        store.moveSelection(delta);
+      } else {
+        store.drag(movable, delta);
+      }
     });
     return true;
   }
@@ -989,13 +1025,26 @@ export class CanvasInput {
         } else if (bundleIDs.size === 1) {
           const bundleID = [...bundleIDs][0];
           entries.push(
-            item(CanvasStrings.menuRenameBundle, () => this.beginEditing({ kind: "bundleLabel", id: bundleID })),
+            item(
+              CanvasStrings.menuRenameBundle,
+              () => this.beginEditing({ kind: "bundleLabel", id: bundleID }),
+              // A bundle between folded cards has no caption to edit.
+              this.scene.bundles.some((bundle) => bundle.id === bundleID),
+            ),
             item(CanvasStrings.menuUnbundle, () => this.perform(() => store.unbundle(bundleID))),
           );
         }
         entries.push(separator, item(CanvasStrings.menuDeleteCable, () => this.deleteSelection()));
         return entries;
       }
+      case "card":
+        return [
+          item(hit.expanded ? CanvasStrings.menuCollapseCard : CanvasStrings.menuExpandCard, () =>
+            this.host.toggleCard?.(hit.id),
+          ),
+          separator,
+          item(CanvasStrings.menuZoomToFit, () => this.viewport.fit()),
+        ];
       case "empty":
         return [
           item(CanvasStrings.menuAddAnnotation, () => this.beginEditing({ kind: "newAnnotation", point: canvas })),

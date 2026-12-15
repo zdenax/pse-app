@@ -17,3 +17,5 @@ export { writeJSON, formatNumber, quote as quoteJSONString, type JSONValue, type
 export * from "./project-io";
 export * from "./catalog";
 export * from "./store";
+export * from "./rack";
+export * from "./lab-707";

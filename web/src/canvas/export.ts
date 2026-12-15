@@ -16,7 +16,8 @@ import { hexString, lightPalette, type Palette } from "./palette";
 import { DiagramLayers, exportOptions } from "./render/DiagramLayers";
 import { SvgText } from "./render/primitives";
 import { n } from "./render/svg";
-import { DiagramScene } from "./scene";
+import { rackView } from "./rack-view";
+import { DiagramScene, looseFrames } from "./scene";
 import { CanvasStrings } from "./strings";
 import { TextStyles, canvasFontFamily, installBrowserMeasurer } from "./text";
 
@@ -34,9 +35,12 @@ export interface ExportPage {
   isEmpty: boolean;
 }
 
-export function exportPage(project: Project, mode: ViewMode): ExportPage {
+/** `expanded`: unfolded cabinets of the room, to export what the canvas shows (physical view only). */
+export function exportPage(project: Project, mode: ViewMode, expanded?: ReadonlySet<string>): ExportPage {
   installBrowserMeasurer();
-  const scene = new DiagramScene(project, mode);
+  const racks =
+    expanded && project.room && mode === "physical" ? rackView(project, expanded, looseFrames(project)) : null;
+  const scene = new DiagramScene(project, mode, undefined, racks);
   const content = scene.contentBounds;
   if (content && Number.isFinite(content.width) && Number.isFinite(content.height)) {
     return { scene, bounds: integral(inset(content, -exportMargin, -exportMargin)), isEmpty: false };
@@ -98,12 +102,12 @@ export function effectiveScale(bounds: Rect, requested: number): number {
 }
 
 /** Draws the page into a canvas element at `scale` pixels per point (browser only). */
-async function rasterize(project: Project, mode: ViewMode, requestedScale: number): Promise<{
+async function rasterize(project: Project, mode: ViewMode, requestedScale: number, expanded?: ReadonlySet<string>): Promise<{
   canvas: HTMLCanvasElement;
   page: ExportPage;
 } | null> {
   if (typeof document === "undefined" || typeof Image === "undefined") return null;
-  const page = exportPage(project, mode);
+  const page = exportPage(project, mode, expanded);
   const scale = effectiveScale(page.bounds, requestedScale);
   const pixelWidth = Math.max(Math.ceil(page.bounds.width * scale), 1);
   const pixelHeight = Math.max(Math.ceil(page.bounds.height * scale), 1);
@@ -137,19 +141,29 @@ function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): 
 }
 
 /** PNG of the whole diagram; `scale` is the number of pixels per canvas point (2 = "Retina"). */
-export async function diagramPNG(project: Project, mode: ViewMode, scale = 2): Promise<Blob | null> {
-  const result = await rasterize(project, mode, scale);
+export async function diagramPNG(
+  project: Project,
+  mode: ViewMode,
+  scale = 2,
+  expanded?: ReadonlySet<string>,
+): Promise<Blob | null> {
+  const result = await rasterize(project, mode, scale, expanded);
   return result ? canvasBlob(result.canvas, "image/png") : null;
 }
 
 /** The SVG file of the whole diagram. */
-export function diagramSVGBlob(project: Project, mode: ViewMode): Blob {
-  return new Blob([diagramSVG(project, mode)], { type: "image/svg+xml;charset=utf-8" });
+export function diagramSVGBlob(project: Project, mode: ViewMode, expanded?: ReadonlySet<string>): Blob {
+  return new Blob([diagramSVG(project, mode, { page: exportPage(project, mode, expanded) })], { type: "image/svg+xml;charset=utf-8" });
 }
 
 /** Single-page PDF of the whole diagram (raster image, see the file comment). */
-export async function diagramPDF(project: Project, mode: ViewMode, scale = 2): Promise<Blob | null> {
-  const result = await rasterize(project, mode, scale);
+export async function diagramPDF(
+  project: Project,
+  mode: ViewMode,
+  scale = 2,
+  expanded?: ReadonlySet<string>,
+): Promise<Blob | null> {
+  const result = await rasterize(project, mode, scale, expanded);
   if (!result) return null;
   const { canvas, page } = result;
   const context = canvas.getContext("2d");

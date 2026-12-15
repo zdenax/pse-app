@@ -12,6 +12,7 @@ export type ShortcutCommand =
   | "console"
   | "viewPhysical"
   | "viewLogical"
+  | "room3d"
   | "zoomIn"
   | "zoomOut"
   | "zoomReset"
@@ -76,6 +77,8 @@ export function shortcutFor(event: ShortcutKeyEvent, isMac: boolean, editingText
         return "viewPhysical";
       case "2":
         return "viewLogical";
+      case "3":
+        return "room3d";
       case "0":
         return "zoomReset";
       case "9":

@@ -20,6 +20,7 @@
 // It is rebuilt from the project for every command, so it always matches the diagram.
 // It reads only the Project (never the store); run-time state lives in sim/runtime.ts.
 
+import { collapsePatchPanels } from "./patch-panels";
 import type { Device, DeviceCategory, L3InterfaceID, Link, Port, Project } from "../../core/model";
 import { simFeatures } from "../features/sim-features";
 import { SwitchportConfig } from "../switchport";
@@ -268,7 +269,8 @@ export class NetworkSimulator {
   private readonly routeCache = new Map<string, SimRoute[]>();
 
   constructor(project: Project, features: readonly SimFeature[] = simFeatures) {
-    this.project = project;
+    this.project = collapsePatchPanels(project);
+    project = this.project;
     this.features = features;
     for (const device of project.devices) {
       this.devicesByID.set(device.id, device);

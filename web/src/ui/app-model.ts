@@ -3,7 +3,10 @@
 // adds what the shell needs around it. Framework-free port of Sources/NetSketch/AppModel.swift.
 
 import type { DeviceEditorRequest } from "./device-editor-model";
-import type { Device } from "../core/model";
+import type { Device, Point } from "../core/model";
+import { RackFolding } from "../canvas/rack-folding";
+import { rackView, spotBesideCards } from "../canvas/rack-view";
+import { loadLab707 } from "../core/lab-707";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { ConsoleManager, type Area, type ConsoleBackend } from "./console-manager";
 import { plural, withExtension, withoutExtension } from "./czech";
@@ -24,10 +27,16 @@ export interface AppAlert {
  * returns the file contents, or null when there is nothing to export.
  */
 export interface ExportHandlers {
-  png?: (store: ProjectStoreAPI) => Blob | null | Promise<Blob | null>;
-  pdf?: (store: ProjectStoreAPI) => Blob | null | Promise<Blob | null>;
-  svg?: (store: ProjectStoreAPI) => Blob | null | Promise<Blob | null>;
+  png?: ExportHandler;
+  pdf?: ExportHandler;
+  svg?: ExportHandler;
 }
+
+/** `expanded`: the unfolded cabinets of the room, so the export matches the canvas. */
+export type ExportHandler = (
+  store: ProjectStoreAPI,
+  expanded?: ReadonlySet<string>,
+) => Blob | null | Promise<Blob | null>;
 
 export interface AppModelOptions {
   store: ProjectStoreAPI;
@@ -100,6 +109,8 @@ export class AppModel {
   readonly store: ProjectStoreAPI;
   readonly viewport: Viewport;
   readonly consoles: ConsoleManager;
+  /** Unfolded cabinets and desks of the room on the canvas (not saved). */
+  readonly folding: RackFolding;
   readonly exporters: ExportHandlers;
   private readonly files: ProjectFiles;
   private readonly confirmQuestion: (message: string) => boolean;
@@ -108,6 +119,7 @@ export class AppModel {
   private readonly settings: SettingsStorage;
   private _inspectorVisible = true;
   private _paletteVisible = true;
+  private _room3d = false;
   private _packetAnimation = true;
   private _alert: AppAlert | null = null;
   private _deviceEditor: DeviceEditorRequest | null = null;
@@ -124,6 +136,7 @@ export class AppModel {
     this.viewport = options.viewport ?? new Viewport();
     this.files = options.files;
     this.exporters = options.exporters ?? {};
+    this.folding = new RackFolding(options.store);
     this.consoles = new ConsoleManager(options.store, options.consoles);
     this.settings = options.settings ?? browserSettings;
     this._packetAnimation = this.settings.get(packetAnimationKey) !== "off";
@@ -177,6 +190,17 @@ export class AppModel {
   set inspectorVisible(value: boolean) {
     if (value === this._inspectorVisible) return;
     this._inspectorVisible = value;
+    this.changed();
+  }
+
+  /** The 3D classroom view replaces the canvas (UI state only, not saved in the file). */
+  get room3d(): boolean {
+    return this._room3d;
+  }
+
+  set room3d(value: boolean) {
+    if (value === this._room3d) return;
+    this._room3d = value;
     this.changed();
   }
 
@@ -301,8 +325,20 @@ export class AppModel {
   newDocument(): void {
     if (!this.confirmDiscardingChanges()) return;
     this.store.newProject();
+    this.folding.collapseAll();
     this.fileHandle = null;
     this.viewport.set(1, { x: 0, y: 0 });
+    this.changed();
+  }
+
+  /** A new project with the base of the classroom 7.07 / 7.09 (cabinets, PCs, fixed wiring data). */
+  loadLab707(): void {
+    if (!this.confirmDiscardingChanges()) return;
+    this.store.newProject();
+    this.folding.collapseAll();
+    this.fileHandle = null;
+    this.perform("Učebnu 7.07 nelze načíst", () => loadLab707(this.store));
+    this.viewport.fit();
     this.changed();
   }
 
@@ -328,6 +364,7 @@ export class AppModel {
       return false;
     }
     this.fileHandle = handle;
+    this.folding.collapseAll();
     const issues = [...new Set(this.store.openIssues)];
     if (this.store.openIssues.length > 0) {
       const count = this.store.openIssues.length;
@@ -389,7 +426,7 @@ export class AppModel {
     }
     let data: Blob | null;
     try {
-      data = await exporter(this.store);
+      data = await exporter(this.store, this.folding.expanded);
     } catch (error) {
       this.present(error, titles.failed);
       return false;
@@ -425,9 +462,19 @@ export class AppModel {
     this.store.selectAll();
   }
 
+  /** A free spot for a new object; in a project with a room it is beside the cabinets. */
+  private spotFor(point: Point): Point {
+    const { project, viewMode } = this.store;
+    const beside =
+      project.room && viewMode === "physical"
+        ? spotBesideCards(rackView(project, this.folding.expanded), point)
+        : point;
+    return freeSpot(project, beside);
+  }
+
   /** Adds a device from the catalog at a free spot near the middle of the visible canvas. */
   addDevice(templateID: string): void {
-    const point = freeSpot(this.store.project, this.viewport.visibleCenter());
+    const point = this.spotFor(this.viewport.visibleCenter());
     this.perform("Zařízení nelze přidat", () => {
       const device = this.store.addDevice(templateID, point);
       this.store.selection = [{ kind: "device", id: device.id }];
@@ -437,7 +484,7 @@ export class AppModel {
   /** Adds a text label near the middle of the visible canvas and selects it for editing. */
   addAnnotation(): void {
     const center = this.viewport.visibleCenter();
-    const point = freeSpot(this.store.project, { x: center.x - 60, y: center.y - 120 });
+    const point = this.spotFor({ x: center.x - 60, y: center.y - 120 });
     this.perform("Poznámku nelze přidat", () => {
       const annotation = this.store.addAnnotation("Poznámka", point);
       this.store.selection = [{ kind: "annotation", id: annotation.id }];

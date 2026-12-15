@@ -29,6 +29,8 @@ export const CanvasStrings = {
   menuActualSize: "Skutečná velikost",
   menuStatusA: "Stav konce A",
   menuStatusB: "Stav konce B",
+  menuExpandCard: "Rozbalit",
+  menuCollapseCard: "Zabalit",
   menuOpenConsole: "Otevřít konzoli",
   operationFailed: "Operaci nelze provést.",
 } as const;
@@ -128,7 +130,18 @@ export function tooltipLines(hit: CanvasHit, project: Project): string[] {
       const link = first !== undefined ? findLink(project, first) : undefined;
       if (!link) return [];
       if (hit.ids.length > 1) {
-        const label = bundleOfLink(project, link.id)?.label ?? "";
+        const bundle = bundleOfLink(project, link.id);
+        if (!bundle || hit.ids.some((id) => bundleOfLink(project, id) !== bundle)) {
+          // Cables between two folded cards.
+          const shown = hit.ids.slice(0, 6).flatMap((id) => findLink(project, id) ?? []);
+          const rest = hit.ids.length - shown.length;
+          return [
+            cablesCount(hit.ids.length),
+            ...shown.map((item) => `${portTitle(item.a, project)} – ${portTitle(item.b, project)}`),
+            ...(rest > 0 ? [`a další ${rest}`] : []),
+          ];
+        }
+        const label = bundle.label;
         return [`Svazek ${label}`, cablesCount(hit.ids.length)];
       }
       const lines = [`${portTitle(link.a, project)} – ${portTitle(link.b, project)}`];
@@ -143,6 +156,9 @@ export function tooltipLines(hit: CanvasHit, project: Project): string[] {
       const label = findBundle(project, hit.bundleID)?.label ?? "";
       return [`Svazek ${label}`, `${cablesCount(hit.linkIDs.length)}${dot}dvojklikem přejmenujete`];
     }
+    case "card":
+      if (hit.toggle) return [hit.expanded ? CanvasStrings.menuCollapseCard : CanvasStrings.menuExpandCard];
+      return hit.expanded ? [] : ["Dvojklikem rozbalíte"];
     default:
       return [];
   }

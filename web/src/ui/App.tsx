@@ -5,7 +5,7 @@
 // Everything the shell needs from the other modules is injected through props, so this file
 // imports no implementation from src/core or src/cli (see ui/wiring.ts).
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import type { Device, Project } from "../core/model";
 import type { ProjectStoreAPI } from "../core/store-api";
 import type { ConsoleSession } from "../cli/session-api";
@@ -23,6 +23,9 @@ import { isMac } from "./platform";
 import { isEditingText, shortcutFor, type ShortcutCommand } from "./shortcuts";
 import { AppModelProvider, useObservable } from "./store-context";
 import { Toolbar } from "./Toolbar";
+
+// three.js lives in its own chunk, fetched when the 3D room is opened for the first time.
+const Room3DHost = lazy(() => import("../room3d/Room3DHost"));
 import "./styles.css";
 
 export interface AppProps {
@@ -44,12 +47,14 @@ export interface AppProps {
   packets?: PacketSource;
   /** Spanning-tree state of every port (key "deviceID|portID"); blocking ports get a marker. */
   portStates?: (project: Project) => PortStateMap;
+  /** Cabled ports with a running link (key "deviceID|portID"), for the lights in the 3D room. */
+  livePorts?: (project: Project) => ReadonlySet<string>;
 }
 
 /** What ui/wiring.ts hands to <App>. */
 export type AppWiring = Pick<
   AppProps,
-  "store" | "createSession" | "supportsConsole" | "exporters" | "packets" | "portStates"
+  "store" | "createSession" | "supportsConsole" | "exporters" | "packets" | "portStates" | "livePorts"
 >;
 
 export function App(props: AppProps) {
@@ -72,7 +77,7 @@ export function App(props: AppProps) {
 
   return (
     <AppModelProvider app={app}>
-      <AppShell app={app} packets={props.packets} portStates={props.portStates} />
+      <AppShell app={app} packets={props.packets} portStates={props.portStates} livePorts={props.livePorts} />
     </AppModelProvider>
   );
 }
@@ -81,10 +86,12 @@ function AppShell({
   app,
   packets,
   portStates,
+  livePorts,
 }: {
   app: AppModel;
   packets?: PacketSource;
   portStates?: (project: Project) => PortStateMap;
+  livePorts?: (project: Project) => ReadonlySet<string>;
 }) {
   useObservable(app);
   const inspectorWidth = useInspectorWidth();
@@ -114,7 +121,7 @@ function AppShell({
       if (event.defaultPrevented || event.isComposing || app.isModalOpen) return;
       const command = shortcutFor(event, isMac, isEditingText(document.activeElement));
       if (!command) return;
-      if (command === "delete" && store.selection.length === 0) return;
+      if (command === "delete" && (store.selection.length === 0 || app.room3d)) return;
       event.preventDefault();
       runShortcut(app, command);
     };
@@ -148,13 +155,28 @@ function AppShell({
             Zobrazit inspektor
           </button>
         )}
-        <CanvasHost
-          store={store}
-          viewport={app.viewport}
-          packets={packets}
-          animatePackets={app.packetAnimation}
-          portStates={portStates}
-        />
+        {app.room3d ? (
+          store.project.room ? (
+            <Suspense fallback={<div className="room3d-empty">Načítám 3D…</div>}>
+              <Room3DHost store={store} livePorts={livePorts} portStates={portStates} />
+            </Suspense>
+          ) : (
+            <div className="room3d-empty">
+              <p>Projekt nemá učebnu. Načtěte ji a uvidíte skříně 7.09 ve 3D.</p>
+              <button type="button" className="push-button" onClick={() => app.loadLab707()}>
+                Načíst učebnu 7.07
+              </button>
+            </div>
+          )
+        ) : (
+          <CanvasHost
+            store={store}
+            viewport={app.viewport}
+            packets={packets}
+            animatePackets={app.packetAnimation}
+            portStates={portStates}
+          />
+        )}
       </main>
       {app.inspectorVisible && <Inspector />}
       <ConsoleWindows />
@@ -193,6 +215,9 @@ function runShortcut(app: AppModel, command: ShortcutCommand): void {
       break;
     case "viewLogical":
       store.viewMode = "logical";
+      break;
+    case "room3d":
+      app.room3d = !app.room3d;
       break;
     case "zoomIn":
       app.viewport.zoomIn();

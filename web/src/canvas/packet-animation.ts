@@ -74,7 +74,9 @@ export function cablesOf(scene: DiagramScene, project: Project): Map<string, Cab
   for (const geometry of scene.links) {
     const startDevice = leads.get(geometry.id);
     if (startDevice === undefined) continue;
-    for (const id of geometry.memberIDs) if (!result.has(id)) result.set(id, { geometry, startDevice });
+    for (const id of geometry.memberIDs) {
+      if (!result.has(id)) result.set(id, { geometry, startDevice: geometry.startDevices?.get(id) ?? startDevice });
+    }
   }
   return result;
 }
@@ -123,8 +125,10 @@ export function buildPacketPlan(scene: DiagramScene, project: Project, trace: Pa
   if (!trace.success) {
     if (legs.length > 0) failure = legs[legs.length - 1].to;
     else {
-      const node = scene.node(trace.failedAt ?? trace.deviceID) ?? scene.node(trace.deviceID);
-      failure = node ? center(node.iconRect) : null;
+      const id = trace.failedAt ?? trace.deviceID;
+      const node = scene.node(id) ?? scene.node(trace.deviceID);
+      const card = scene.foldedCard(id) ?? scene.foldedCard(trace.deviceID);
+      failure = card ? center(card.frame) : node ? center(node.iconRect) : null;
     }
   }
   if (legs.length === 0 && failure === null) return null;
@@ -317,6 +321,8 @@ export function stpMarkers(scene: DiagramScene, project: Project, states: PortSt
     const cable = cables.get(link.id);
     if (!cable) continue;
     const { geometry, startDevice } = cable;
+    // A line that stands for several cables says nothing about one port.
+    if (geometry.count) continue;
     const length = distance(geometry.start, geometry.end);
     if (!(length > 1)) continue;
     const ends = [

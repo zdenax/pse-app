@@ -6,6 +6,7 @@
 // defaults documented here (see project-io.ts, which fills them in).
 
 import type { DeviceProtocols } from "./protocols";
+import type { LabRoom } from "./rack";
 
 export type ConnectorType = "RJ45" | "SFP" | "SFP+" | "QSFP+" | "console" | "mgmt" | "wireless";
 
@@ -166,6 +167,8 @@ export interface Project {
   bundles: LinkBundle[];
   annotations: Annotation[];
   viewMode: ViewMode;
+  /** The 3D classroom: racks, floor boxes, fixed wiring (web only; Swift drops it on save). Optional. */
+  room?: LabRoom;
 }
 
 // MARK: Catalog (devices.json)
