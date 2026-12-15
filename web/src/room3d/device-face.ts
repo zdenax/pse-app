@@ -43,6 +43,8 @@ export interface FaceRect {
 }
 
 export interface FacePort extends FaceRect {
+  /** `Port.id`, so a hit on the face leads back to the project. */
+  id: string;
   connector: ConnectorType;
   name: string;
   /** Number printed above the port (patch panels only), like on the real panel. */
@@ -100,6 +102,7 @@ export function layoutFace(device: Device): FaceLayout {
     // On a patch panel the ports sit in the lower part of the cell, the number above them.
     const y = top + slot.row * cell + (frontOnly(device) ? cell - h - cell * 0.08 : (cell - h) / 2);
     ports.push({
+      id: port.id,
       x: zoneX + slot.x * cell + (cell - w) / 2,
       y,
       w,
