@@ -49,8 +49,8 @@ describe("membership", () => {
   test("rows follow the room: north wall, south wall, desks; every device of the preset once", () => {
     const { store } = lab();
     const rows = roomGroups(store.project);
-    expect(rows[0].map((g) => g.title)).toEqual(["IDF70.6", "IDF70.5", "IDF70.4"]);
-    expect(rows[1].map((g) => g.title)).toEqual(["IDF70.3", "IDF70.2", "IDF70.1"]);
+    expect(rows[0].map((g) => g.title)).toEqual(["IDF70.1", "IDF70.3", "IDF70.5"]);
+    expect(rows[1].map((g) => g.title)).toEqual(["IDF70.2", "IDF70.4", "IDF70.6"]);
     const desks = rows.slice(2).flat();
     expect(desks.map((g) => g.id)).toEqual(store.project.room!.desks.map((d) => `desk:${d.id}`));
     const members = rows.flat().flatMap((g) => g.items.map((i) => i.device.id));
@@ -63,7 +63,7 @@ describe("membership", () => {
     const { store, device } = lab();
     const room = store.project.room!;
     const [first, second, ...others] = room.desks;
-    const taken = room.racks[0].slots[7];
+    const taken = room.racks[0].slots[7]; // IDF70.1-R3
     store.setRoom({
       ...room,
       desks: [{ ...first, seats: [...first.seats, ...second.seats, {}] }, ...others],
@@ -135,10 +135,10 @@ describe("layout", () => {
 describe("cables of folded cards", () => {
   function cabled() {
     const l = lab();
-    const inside = l.connect("IDF70.6-SW1", "Gi0/1", "IDF70.6-SW2", "Gi0/1");
-    const first = l.connect("IDF70.6-SW1", "Gi0/2", "IDF70.5-SW1", "Gi0/2");
-    const reversed = l.connect("IDF70.5-SW2", "Gi0/2", "IDF70.6-SW2", "Gi0/2");
-    const far = l.connect("IDF70.6-SW3", "Gi0/1", "IDF70.4-SW3", "Gi0/1");
+    const inside = l.connect("IDF70.1-SW1", "Gi0/1", "IDF70.1-SW2", "Gi0/1");
+    const first = l.connect("IDF70.1-SW1", "Gi0/2", "IDF70.3-SW1", "Gi0/2");
+    const reversed = l.connect("IDF70.3-SW2", "Gi0/2", "IDF70.1-SW2", "Gi0/2");
+    const far = l.connect("IDF70.1-SW3", "Gi0/1", "IDF70.5-SW3", "Gi0/1");
     return { ...l, inside, first, reversed, far };
   }
 
@@ -147,22 +147,22 @@ describe("cables of folded cards", () => {
     const s = scene();
     expect(s.links.map((l) => l.memberIDs)).toEqual([[first.id, reversed.id], [far.id]]);
     expect(s.links.map((l) => l.count?.text)).toEqual(["2×", undefined]);
-    expect(s.links[0].start.x).toBeCloseTo(maxX(s.card("rack:IDF70.6")!.frame));
-    expect(s.links[0].end.x).toBeCloseTo(s.card("rack:IDF70.5")!.frame.x);
+    expect(s.links[0].start.x).toBeCloseTo(maxX(s.card("rack:IDF70.1")!.frame));
+    expect(s.links[0].end.x).toBeCloseTo(s.card("rack:IDF70.3")!.frame.x);
     expect(s.cards.some((c) => intersects(c.frame, s.links[0].count!.rect))).toBe(false);
-    // The line to IDF70.4 runs in another lane than the one to IDF70.5.
+    // The line to IDF70.5 runs in another lane than the one to IDF70.3.
     expect(Math.abs(s.links[1].start.y - s.links[0].start.y)).toBeGreaterThanOrEqual(12);
-    expect(s.cards.map((c) => c.cableCount).slice(0, 3)).toEqual([4, 2, 1]);
+    expect(s.cards.map((c) => c.cableCount).slice(0, 3)).toEqual([4 + 3, 2 + 3, 1 + 3]); // and 3 consoles wired to the panel in each
     expect(s.hitTest(s.links[0].count!.center, 5)).toEqual({ kind: "link", ids: [first.id, reversed.id] });
   });
 
   test("one end unfolded: the cable goes from its port to the edge of the card", () => {
     const { scene, device, first, inside } = cabled();
-    const s = scene("rack:IDF70.6");
+    const s = scene("rack:IDF70.1");
     const line = s.links.find((l) => l.id === first.id)!;
     expect(line.memberIDs).toEqual([first.id]);
-    expect(line.start).toEqual(s.portCenter(port(device("IDF70.6-SW1"), "Gi0/2")));
-    expect(line.end.x).toBeCloseTo(s.card("rack:IDF70.5")!.frame.x);
+    expect(line.start).toEqual(s.portCenter(port(device("IDF70.1-SW1"), "Gi0/2")));
+    expect(line.end.x).toBeCloseTo(s.card("rack:IDF70.3")!.frame.x);
     expect([line.labelA?.text, line.labelB]).toEqual(["Gi0/2", null]);
     expect(s.links.some((l) => l.id === inside.id)).toBe(true);
     expect(s.links.every((l) => l.count === undefined)).toBe(true);
@@ -172,19 +172,19 @@ describe("cables of folded cards", () => {
     const { store, scene, device, first, reversed } = cabled();
     expect(tooltipLines({ kind: "link", ids: [first.id, reversed.id] }, store.project)).toEqual([
       "2 kabely",
-      "IDF70.6-SW1 Gi0/2 – IDF70.5-SW1 Gi0/2",
-      "IDF70.5-SW2 Gi0/2 – IDF70.6-SW2 Gi0/2",
+      "IDF70.1-SW1 Gi0/2 – IDF70.3-SW1 Gi0/2",
+      "IDF70.3-SW2 Gi0/2 – IDF70.1-SW2 Gi0/2",
     ]);
     const s = scene();
-    const from = device("IDF70.5-SW2").id;
-    const to = device("IDF70.6-SW2").id;
+    const from = device("IDF70.3-SW2").id;
+    const to = device("IDF70.1-SW2").id;
     const step = { linkID: reversed.id, fromDevice: from, toDevice: to };
     const trace = { kind: "ping", deviceID: from, forward: [{ fromDevice: from, toDevice: to, links: [step] }], back: [] };
     const plan = buildPacketPlan(s, store.project, { ...trace, success: true, failedAt: null })!;
     expect(plan.legs[0].from).toEqual(s.links[0].end);
     expect(plan.legs[0].to).toEqual(s.links[0].start);
     const lost = buildPacketPlan(s, store.project, { ...trace, forward: [], success: false, failedAt: from })!;
-    expect(containsPoint(s.card("rack:IDF70.5")!.frame, lost.failure!)).toBe(true);
+    expect(containsPoint(s.card("rack:IDF70.3")!.frame, lost.failure!)).toBe(true);
   });
 });
 
@@ -253,13 +253,13 @@ describe("canvas input with cabinets", () => {
     click(portAt("IDF70.6-SW1", "Fa0/5"));
     expect(store.pendingPort).toEqual(port(device("IDF70.6-SW1"), "Fa0/5"));
     click(portAt("IDF70.2-PP", "F3"));
-    expect(store.project.links).toHaveLength(1);
-    expect(store.project.links[0]).toMatchObject({
+    expect(store.project.links.at(-1)).toMatchObject({
       a: port(device("IDF70.6-SW1"), "Fa0/5"),
       b: port(device("IDF70.2-PP"), "F3"),
     });
-    expect(input.scene.links[0].start).toEqual(portAt("IDF70.6-SW1", "Fa0/5"));
-    expect(input.scene.links[0].end).toEqual(portAt("IDF70.2-PP", "F3"));
+    const line = input.scene.links.find((l) => l.id === store.project.links.at(-1)!.id)!;
+    expect(line.start).toEqual(portAt("IDF70.6-SW1", "Fa0/5"));
+    expect(line.end).toEqual(portAt("IDF70.2-PP", "F3"));
   });
 
   test("devices in a cabinet cannot be moved, loose ones can", () => {

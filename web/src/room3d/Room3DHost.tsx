@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ACESFilmicToneMapping, PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type BoxGeometry, type Mesh } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { outletTarget } from "../core/desk-panel";
 import type { PortRef, Project } from "../core/model";
 import { linkAt, linksOfDevice } from "../core/project";
 import type { ProjectStoreAPI } from "../core/store-api";
@@ -16,7 +17,7 @@ import { CablesLayer } from "./cables-mesh";
 import { HeldLayer } from "./held-mesh";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
 import { cameraFov, clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
-import { outletLines, outletTarget, portLines, portName } from "./port-info";
+import { outletLines, portLines, portName } from "./port-info";
 import { faceOf, outletAtUV, portAtUV } from "./port-pick";
 import type { DeviceMeshInfo } from "./rack-mesh";
 import { RoomHud, type HudState } from "./RoomHud";

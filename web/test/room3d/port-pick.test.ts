@@ -122,7 +122,7 @@ describe("cable path", () => {
   });
 
   test("between racks it goes over the rod", () => {
-    for (const [from, to] of [["IDF70.6", "IDF70.4"], ["IDF70.5", "IDF70.2"], ["IDF70.4", "IDF70.3"]]) {
+    for (const [from, to] of [["IDF70.1", "IDF70.5"], ["IDF70.3", "IDF70.4"], ["IDF70.5", "IDF70.2"]]) {
       const path = cablePath(port(from, 3), port(to, 3), 42);
       expect(path.filter((p) => p[1] > rod.y + rod.radius).length).toBeGreaterThanOrEqual(2);
     }

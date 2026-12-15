@@ -120,7 +120,7 @@ export function buildRackPapers(kit: Kit, bag: Bag, anisotropy: number, placemen
         ctx.textAlign = "left";
         ctx.fillText(`Port ${n}`, x + 48, y);
         ctx.textAlign = "right";
-        ctx.fillText(outlets.find((o) => o.rackID === p.id && o.panelPort === n)?.outlet ?? "–", x + cw - 48, y);
+        ctx.fillText(outlets.find((o) => o.rackID === p.id && o.panelPort === n && o.panelDeviceID === undefined)?.outlet ?? "–", x + cw - 48, y);
         ctx.fillStyle = "rgba(60,70,90,0.18)";
         ctx.fillRect(x + 28, y + 6, cw - 56, 1);
         ctx.fillStyle = "#2a2c30";

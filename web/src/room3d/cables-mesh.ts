@@ -46,7 +46,7 @@ interface Spot extends Anchor {
   quaternion: Quaternion;
   w: number;
   h: number;
-  /** False for a port that is not on a face (a PC, the back of a panel without an outlet). */
+  /** False for a port that is not on a face (a PC). */
   visible: boolean;
 }
 
@@ -86,7 +86,7 @@ export class CablesLayer {
     return material;
   }
 
-  /** Where the port is in the room; null when its device is not there (2D only, in the hands, in the storage). */
+  /** Where the port is in the room; null when it cannot be seen: its device is elsewhere (2D only, in the hands), or it is behind a rack. */
   private spot(project: Project, ref: PortRef): Spot | null {
     const device = findDevice(project, ref.deviceID);
     const mesh = this.room.mesh(ref.deviceID);
@@ -105,6 +105,7 @@ export class CablesLayer {
         const o = outletOnBox(behind.index, width, depth);
         return at(box, new Vector3(o.x, height / 2, o.z), new Vector3(0, 1, 0), o.w, o.d, true);
       }
+      return null; // fixed wiring (the consoles of the switches) runs behind the rack
     }
     const info = mesh.userData as DeviceMeshInfo;
     const [w, h, d] = info.size;

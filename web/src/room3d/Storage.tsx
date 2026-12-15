@@ -2,6 +2,7 @@
 // list of ports for things without visible ports (a desk PC, a floor box). Both work with keys only.
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { outletTarget } from "../core/desk-panel";
 import type { Device, DeviceTemplate, PortRef, Project } from "../core/model";
 import { linkAt, resolveRef } from "../core/project";
 import { unitHeight } from "../core/rack";
@@ -9,7 +10,7 @@ import { Modal } from "../ui/components";
 import { categoryName, containsText } from "../ui/czech";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { looseDevices, rackTemplates } from "./interaction";
-import { outletLines, outletTarget, portLines } from "./port-info";
+import { outletLines, portLines } from "./port-info";
 
 export type StoragePick = { kind: "device"; device: Device } | { kind: "template"; template: DeviceTemplate };
 

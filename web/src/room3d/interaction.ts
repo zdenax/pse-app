@@ -6,6 +6,7 @@
 
 import type { Device, DeviceTemplate, PortRef, Project } from "../core/model";
 import { patchPanel2s } from "../core/lab-707";
+import { isVirtualPort } from "../core/lab-pc";
 import { linkAt, linksOfDevice } from "../core/project";
 import { freeSlots, isRackMountable, placeInRack, placeOnTop, takeFromRack, unitHeight, type LabRoom, type Rack } from "../core/rack";
 import type { ProjectStoreAPI } from "../core/store-api";
@@ -37,7 +38,7 @@ export type Place = "slot" | "top" | "desk" | "loose";
 export function placeOf(room: LabRoom, deviceID: string): Place {
   if (room.racks.some((rack) => rack.slots.some((slot) => slot.deviceID === deviceID))) return "slot";
   if (room.racks.some((rack) => rack.top.includes(deviceID))) return "top";
-  return room.desks.some((desk) => desk.seats.some((seat) => seat.deviceID === deviceID)) ? "desk" : "loose";
+  return room.desks.some((desk) => desk.seats.some((seat) => seat.deviceID === deviceID || seat.vms?.includes(deviceID))) ? "desk" : "loose";
 }
 
 /** The room without devices that were deleted from the project meanwhile (e.g. in 2D). */
@@ -302,9 +303,9 @@ export function hintsFor(project: Project, hands: Interaction, target: Target | 
   return hints;
 }
 
-/** Network cards of a desk PC (no port on its front); the vSwitch ports of a Hyper-V host are inside it. */
+/** Serial ports and network cards of a desk PC (no port on its front); the ports of its virtual switches are inside it. */
 export function listedPorts(project: Project, deviceID: string): PortRef[] {
   const device = project.devices.find((item) => item.id === deviceID);
-  const ports = device?.ports.filter((port) => device.templateID !== "hyperv-host" || port.groupIndex === 0) ?? [];
+  const ports = device?.ports.filter((port) => !isVirtualPort(device, port) && (device.templateID !== "hyperv-host" || port.groupIndex === 0)) ?? [];
   return ports.map((port) => ({ deviceID, portID: port.id }));
 }

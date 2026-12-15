@@ -3,7 +3,8 @@ import { IPv4 } from "../../src/cli/sim/ipv4";
 import { NetworkSimulator } from "../../src/cli/sim/network-simulator";
 import { loadLab707, patchPanel2sID } from "../../src/core/lab-707";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, looseDevices, placeOf, rackTemplates, slotTarget, type Target } from "../../src/room3d/interaction";
-import { outletBehind, outletLines, outletTarget, portLines } from "../../src/room3d/port-info";
+import { outletTarget } from "../../src/core/desk-panel";
+import { outletBehind, outletLines, portLines } from "../../src/room3d/port-info";
 import { shortcutFor } from "../../src/ui/shortcuts";
 import { makeStore, ref } from "../core/support";
 
@@ -21,56 +22,57 @@ describe("hands: devices", () => {
   test("take and put elsewhere are one undo step each", () => {
     const { store, hands, id, slots, place } = lab();
     const before = store.project;
-    expect(hands.take(id("IDF70.1-SW1")).ok).toBe(true);
-    expect(hands.held?.hostname).toBe("IDF70.1-SW1");
-    expect(store.project.room!.spares).toEqual([id("IDF70.1-SW1")]);
-    expect(hands.take(id("IDF70.1-SW2")).message).toContain("už jedno zařízení");
+    expect(hands.take(id("IDF70.1-R1")).ok).toBe(true);
+    expect(hands.held?.hostname).toBe("IDF70.1-R1");
+    expect(store.project.room!.spares).toEqual([id("IDF70.1-R1")]);
+    expect(hands.take(id("IDF70.1-R2")).message).toContain("už jedno zařízení");
     const inHands = store.project;
     expect(hands.place(slot("IDF70.2", 15)).ok).toBe(true);
     expect(hands.held).toBeNull();
-    expect(slots("IDF70.2").at(-1)).toEqual({ u: 15, deviceID: id("IDF70.1-SW1") });
+    expect(slots("IDF70.2").at(-1)).toEqual({ u: 15, deviceID: id("IDF70.1-R1") });
     store.undo();
     expect(store.project).toEqual(inHands);
     store.undo();
     expect(store.project).toEqual(before);
-    expect(place("IDF70.1-SW1")).toBe("slot");
+    expect(place("IDF70.1-R1")).toBe("slot");
   });
 
   test("undo while holding empties the hands", () => {
     const { store, hands, id, place } = lab();
-    hands.take(id("IDF70.1-SW1"));
+    hands.take(id("IDF70.1-R1"));
     store.undo();
     expect(hands.held).toBeNull();
-    expect(place("IDF70.1-SW1")).toBe("slot");
+    expect(place("IDF70.1-R1")).toBe("slot");
   });
 
   test("a cabled device needs a second press; cables and the device go in one undo step", () => {
     const { store, hands, id } = lab();
     store.connect(ref(store, "IDF70.1-SW1", "Fa0/1"), ref(store, "IDF70.1-SW2", "Fa0/1"));
     store.connect(ref(store, "IDF70.1-SW1", "Fa0/2"), ref(store, "IDF70.1-R1", "Fa0/0"));
+    // The third cable is the fixed one from Console to the panel.
     const before = store.project;
     const first = hands.take(id("IDF70.1-SW1"));
     expect(first).toMatchObject({ ok: false });
-    expect(first.message).toContain("2 kabely");
+    expect(first.message).toContain("3 kabely");
     expect(store.project).toBe(before);
     // Looking elsewhere withdraws the question.
     hands.aimChanged(null);
     expect(hands.take(id("IDF70.1-SW1")).ok).toBe(false);
     hands.aimChanged(id("IDF70.1-SW1"));
     expect(hands.take(id("IDF70.1-SW1")).ok).toBe(true);
-    expect(store.project.links).toHaveLength(0);
+    expect(store.project.links.some((l) => [l.a, l.b].some((end) => end.deviceID === id("IDF70.1-SW1")))).toBe(false);
     store.undo();
     expect(store.project).toEqual(before);
   });
 
   test("a collision is refused in Czech and the device stays in the hands", () => {
     const { store, hands, id } = lab();
-    hands.take(id("IDF70.1-SW1"));
+    hands.take(id("IDF70.1-R1"));
     const before = store.project;
     const result = hands.place(slot("IDF70.1", 1));
     expect(result).toEqual({ ok: false, message: "Ve skříni IDF70.1 je od pozice 1 obsazeno." });
     expect(store.project).toEqual(before);
-    expect(hands.held?.id).toBe(id("IDF70.1-SW1"));
+    expect(hands.held?.id).toBe(id("IDF70.1-R1"));
     expect(hands.place(null).ok).toBe(false);
   });
 
@@ -106,10 +108,10 @@ describe("hands: devices", () => {
 
   test("devices deleted in 2D do not block their old place", () => {
     const { store, hands, id } = lab();
-    store.removeDevices([id("IDF70.1-SW1")]);
-    expect(hands.take(id("IDF70.1-SW2")).ok).toBe(true);
-    expect(hands.slotFor("IDF70.1", 2.5)).toMatchObject({ u: 3, ok: true });
-    expect(hands.place(slot("IDF70.1", 3)).ok).toBe(true);
+    store.removeDevices([id("IDF70.1-R1")]);
+    expect(hands.take(id("IDF70.1-R2")).ok).toBe(true);
+    expect(hands.slotFor("IDF70.1", 5.5)).toMatchObject({ u: 6, ok: true });
+    expect(hands.place(slot("IDF70.1", 6)).ok).toBe(true);
   });
 });
 
@@ -131,44 +133,53 @@ describe("slotTarget", () => {
 describe("hands: cables", () => {
   test("PC -> outlet -> panel F -> switch, then ping", () => {
     const { store, hands, id } = lab();
-    const outlet = outletTarget(store.project, "70.17")!;
-    expect(outlet.mapping).toMatchObject({ rackID: "IDF70.2", panelPort: 1 });
-    expect(outlet.ref).toEqual(ref(store, "IDF70.2-PP", "B1"));
-    expect(outletLines(store.project, "70.17")).toEqual(["70.17 → IDF70.2 port 1", "volná"]);
+    const outlet = outletTarget(store.project, "70.041")!;
+    expect(outlet.mapping).toMatchObject({ rackID: "IDF70.2", panelPort: 5 });
+    expect(outlet.ref).toEqual(ref(store, "IDF70.2-PP", "B5"));
+    expect(outletLines(store.project, "70.041")).toEqual(["70.041 → IDF70.2 port 5", "volná"]);
 
-    expect(listedPorts(store.project, id("PC03"))).toHaveLength(2); // the network cards only
-    const nic = listedPorts(store.project, id("PC03")).find((p) => p.portID === ref(store, "PC03", "NIC Rack").portID)!;
+    expect(listedPorts(store.project, id("PC03"))).toHaveLength(4); // COM1, COM2, LAN1, LAN2
+    const nic = listedPorts(store.project, id("PC03")).find((p) => p.portID === ref(store, "PC03", "LAN2").portID)!;
     expect(hands.clickPort(nic)).toEqual({ ok: true, message: "" });
     expect(hands.pending).toEqual(nic);
-    expect(hands.clickPort(outlet.ref!)).toEqual({ ok: true, message: "Zapojeno: PC03 NIC Rack → zásuvka 70.17" });
+    expect(hands.clickPort(outlet.ref!)).toEqual({ ok: true, message: "Zapojeno: PC03 LAN2 → zásuvka 70.041" });
     expect(livePorts(store.project).size).toBe(0); // no patch cord yet
 
     store.activeCableType = "crossover";
-    hands.clickPort(ref(store, "IDF70.2-PP", "F1"));
+    hands.clickPort(ref(store, "IDF70.2-PP", "F5"));
     hands.clickPort(ref(store, "IDF70.2-SW1", "Fa0/3"));
     expect(store.project.links.at(-1)!.cableType).toBe("crossover");
-    expect(outletLines(store.project, "70.17")[1]).toBe("zapojeno: PC03 NIC Rack");
-    const panel = ref(store, "IDF70.2-PP", "F1");
+    expect(outletLines(store.project, "70.041")[1]).toBe("zapojeno: PC03 LAN2");
+    const panel = ref(store, "IDF70.2-PP", "F5");
     expect(outletBehind(store.project, panel)).toEqual({
-      outlet: "70.17",
-      boxID: store.project.room!.floorBoxes.find((box) => box.outlets.includes("70.17"))!.id,
+      outlet: "70.041",
+      boxID: store.project.room!.floorBoxes.find((box) => box.outlets.includes("70.041"))!.id,
       index: expect.any(Number),
     });
-    expect(portLines(store.project, panel, new Set()).join("\n")).toContain("vede do zásuvky 70.17");
+    expect(portLines(store.project, panel, new Set()).join("\n")).toContain("vede do zásuvky 70.041");
     const live = livePorts(store.project);
     const port = ref(store, "IDF70.2-SW1", "Fa0/3");
     expect(live).toEqual(new Set([`${nic.deviceID}|${nic.portID}`, `${port.deviceID}|${port.portID}`]));
     expect(portLines(store.project, port, live)[1]).toContain("linka běží");
 
-    store.connect(ref(store, "PC04", "NIC Rack"), ref(store, "IDF70.2-SW1", "Fa0/4"));
+    store.connect(ref(store, "PC04", "LAN2"), ref(store, "IDF70.2-SW1", "Fa0/4"));
     store.setAddress(id("PC03"), `port:${nic.portID}`, "10.0.0.3/24");
-    store.setAddress(id("PC04"), `port:${ref(store, "PC04", "NIC Rack").portID}`, "10.0.0.4/24");
+    store.setAddress(id("PC04"), `port:${ref(store, "PC04", "LAN2").portID}`, "10.0.0.4/24");
     const ping = () => new NetworkSimulator(store.project).ping(id("PC03"), IPv4.parse("10.0.0.4")!).success;
     expect(ping()).toBe(true);
     expect(hands.unplug(panel).ok).toBe(true);
     expect(ping()).toBe(false);
     store.undo();
     expect(ping()).toBe(true);
+  });
+
+  test("the fixed wiring is named on the front of the panel, a serial line has no link state", () => {
+    const { store } = lab();
+    expect(portLines(store.project, ref(store, "IDF70.1-PP", "F24"), new Set()).at(-1)).toBe("vzadu pevně zapojeno: IDF70.1-SW1 Console");
+    expect(portLines(store.project, ref(store, "IDF70.1-SW1", "Console"), new Set())[1]).toBe("Konzole · → IDF70.1-PP B24 (konzolový kabel)");
+    expect(outletBehind(store.project, ref(store, "IDF70.6-PP1", "F1"))).toMatchObject({ outlet: "70.001", boxID: "PK1" });
+    expect(outletBehind(store.project, ref(store, "IDF70.6-PP", "F1"))).toBeNull();
+    expect(outletBehind(store.project, ref(store, "IDF70.6-PP", "F5"))).toMatchObject({ outlet: "70.009", boxID: "PK2" });
   });
 
   test("errors of the store are Czech; the started cable stays in the hand", () => {
@@ -189,25 +200,25 @@ describe("hands: cables", () => {
 
   test("a cable and a device cannot be in the hands together", () => {
     const { store, hands, id } = lab();
-    hands.clickPort(ref(store, "IDF70.1-SW1", "Fa0/1"));
-    expect(hands.take(id("IDF70.1-SW2")).ok).toBe(false);
-    expect(hands.hold(id("IDF70.1-SW2")).ok).toBe(false);
+    hands.clickPort(ref(store, "IDF70.1-R1", "Fa0/0"));
+    expect(hands.take(id("IDF70.1-R2")).ok).toBe(false);
+    expect(hands.hold(id("IDF70.1-R2")).ok).toBe(false);
     hands.cancel();
-    hands.take(id("IDF70.1-SW2"));
-    expect(hands.clickPort(ref(store, "IDF70.1-SW1", "Fa0/1")).ok).toBe(false);
+    hands.take(id("IDF70.1-R2"));
+    expect(hands.clickPort(ref(store, "IDF70.1-R1", "Fa0/0")).ok).toBe(false);
   });
 
   test("an outlet goes nowhere while the rack has no panel, and a second panel does not steal its cables", () => {
     const { store, hands, id } = lab();
-    const wired = outletTarget(store.project, "70.17")!.ref!;
-    store.connect(ref(store, "PC03", "NIC Rack"), wired);
+    const wired = outletTarget(store.project, "70.041")!.ref!;
+    store.connect(ref(store, "PC03", "LAN2"), wired);
     hands.create(rackTemplates(store.catalog.templates)[0]);
     hands.place(slot("IDF70.2", 20));
-    expect(outletTarget(store.project, "70.17")!.ref).toEqual(wired);
+    expect(outletTarget(store.project, "70.041")!.ref).toEqual(wired);
     const { room } = store.project;
     store.setRoom({ ...room!, racks: room!.racks.map((r) => ({ ...r, slots: r.slots.filter((s) => s.deviceID !== id("IDF70.1-PP")) })) });
-    expect(outletTarget(store.project, "70.01")!.ref).toBeNull();
-    expect(outletLines(store.project, "70.01")[1]).toBe("ve skříni není patch panel");
+    expect(outletTarget(store.project, "70.089")!.ref).toBeNull();
+    expect(outletLines(store.project, "70.089")[1]).toBe("ve skříni není patch panel");
   });
 });
 
