@@ -16,6 +16,7 @@ import {
   doorBetween,
   floorBoxPosition,
   floorBoxSize,
+  monitorSize,
   pcBottomY,
   pcSize,
   roomSize,
@@ -307,6 +308,8 @@ function board(kit: Kit, m: Materials, bag: Bag, anisotropy: number): void {
 export interface Furniture {
   /** PC meshes (pickable devices). */
   pcs: Mesh[];
+  /** Invisible boxes around the monitors; `userData.deviceID` is the PC. */
+  screens: Mesh[];
   /** Solid things a ray from the eye must not pass through to reach a PC. */
   occluders: Mesh[];
 }
@@ -315,6 +318,8 @@ export function buildFurniture(room: LabRoom, devices: Map<string, Device>, pare
   const kit = new Kit();
   const rand = random(99);
   const pcs: Mesh[] = [];
+  const screens: Mesh[] = [];
+  const screen = bag.add(new BoxGeometry(monitorSize.w + 0.01, monitorSize.h + 0.01, 0.12));
   const body = bag.add(new MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.55, metalness: 0.2 }));
   for (const desk of deskPlacements(room)) {
     kit.at(desk.x, 0, desk.z, desk.facing === 1 ? 0 : Math.PI, () => {
@@ -323,7 +328,14 @@ export function buildFurniture(room: LabRoom, devices: Map<string, Device>, pare
     });
     for (const seat of desk.seats) {
       const device = seat.deviceID ? devices.get(seat.deviceID) : undefined;
-      if (device) pcs.push(pcMesh(device, desk, seat, body, bag, anisotropy, kit, m));
+      if (!device) continue;
+      pcs.push(pcMesh(device, desk, seat, body, bag, anisotropy, kit, m));
+      // The PC hangs under the desk top, out of sight from the chair: aiming at its monitor means the PC.
+      const target = new Mesh(screen);
+      target.position.set(desk.teacher ? desk.x + desk.facing * 0.12 : seat.x, deskSize.h + 0.15 + monitorSize.h / 2, desk.z - desk.facing * (desk.teacher ? 0.14 : 0.2));
+      target.visible = false;
+      target.userData = { deviceID: device.id };
+      screens.push(target);
     }
   }
   room.floorBoxes.forEach((box, i) => {
@@ -331,7 +343,7 @@ export function buildFurniture(room: LabRoom, devices: Map<string, Device>, pare
   });
   // The occluders include the desk tops; cables and floor box pictures never block the pointer.
   const meshes = kit.build(parent, bag);
-  return { pcs, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.desktop) };
+  return { pcs, screens, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.desktop) };
 }
 
 /** White top on a thin steel frame. Local frame: the people sit at +z. */

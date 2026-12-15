@@ -137,11 +137,12 @@ export class RoomScene {
           this.byID.set(device.id, mesh);
         }
       }
-      const { pcs, occluders } = buildFurniture(room, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
+      const { pcs, screens, occluders } = buildFurniture(room, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
       for (const pc of pcs) {
         this.devices.add(pc);
         this.byID.set((pc.userData as DeviceMeshInfo).deviceID, pc);
       }
+      if (screens.length) this.devices.add(...screens);
       this.occluders.push(...occluders);
     }
     this.applyOutlines();

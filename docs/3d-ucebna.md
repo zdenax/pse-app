@@ -417,6 +417,7 @@ sama (nedovolí-li to prohlížeč, stačí kliknout), po konzoli klikem do uče
   a vyndání je jeden krok undo. Pohled jinam otázku zruší. Vložení je samostatný krok.
 - Cílová pozice se přichytí na volné místo nejvýš o 1 U vedle, jinak je obrys červený a vložení se odmítne.
 - Na vrch skříně se míří těsně nad ni; zařízení tam leží na sobě (`Rack.top`) a štítek skříně stojí na nich.
+- Na počítač se míří i přes jeho monitor; samotné PC visí pod deskou a od židle není vidět.
 - Počítače na stolech se nepřenášejí. Sklad nabízí jen to, co patří do skříně (`isRackMountable`), a místo
   jednostranného patch panelu ten dvoustranný, kterým kabely procházejí.
 
