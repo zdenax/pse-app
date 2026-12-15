@@ -1,7 +1,8 @@
 import { loadLab707 } from "../../src/core/lab-707";
 import { cablePath, hashOf, livePath, rackAim, roundCorners, topExtent, type Anchor, type Vec } from "../../src/room3d/cable-path";
-import { classroom, doorBetween, rackFrame, rackPlacements, rod, roomSize, slotExtent, unitM } from "../../src/room3d/layout";
-import { faceOf, outletAtUV, outletOnBox, outletRect, portAtUV, rectOnFace } from "../../src/room3d/port-pick";
+import { classroom, deskPanel, deskPlacements, deskSize, doorBetween, rackFrame, rackPlacements, rod, roomSize, slotExtent, unitM } from "../../src/room3d/layout";
+import { panelFace } from "../../src/room3d/device-face";
+import { deskPanelFace, faceOf, portAtUV, rectOnFace } from "../../src/room3d/port-pick";
 import { makeStore } from "../core/support";
 
 const store = makeStore();
@@ -47,16 +48,13 @@ describe("port from a point on the front", () => {
     expect([...names].every((name) => name.startsWith("F"))).toBe(true);
   });
 
-  test("outlets of a floor box: the aim and the place on the box agree", () => {
-    const [w, d] = [0.36, 0.26];
-    for (let i = 0; i < 16; i++) {
-      const o = outletOnBox(i, w, d);
-      expect(Math.abs(o.x)).toBeLessThan(w / 2);
-      expect(Math.abs(o.z)).toBeLessThan(d / 2);
-      expect(outletAtUV(16, o.x / w + 0.5, 0.5 - o.z / d, d / w)).toBe(i);
-    }
-    expect(outletAtUV(8, outletOnBox(12, w, d).x / w + 0.5, 0.5 - outletOnBox(12, w, d).z / d, d / w)).toBeNull();
-    expect(outletRect(8).y).toBeGreaterThan(outletRect(0).y);
+  test("panel on a desk: port n is hit at its centre, the labels do not move the ports", () => {
+    const { width, height, ports } = deskPanelFace;
+    expect(ports.map((p) => p.id)).toEqual(Array.from({ length: 24 }, (_, i) => String(i + 1)));
+    for (const p of ports) expect(portAtUV(deskPanelFace, (p.x + p.w / 2) / width, 1 - (p.y + p.h / 2) / height)?.id).toBe(p.id);
+    const labelled = panelFace(ports, ports.map((_, i) => (i % 3 === 0 ? null : `70.${100 + i}`)));
+    expect(labelled.ports.map(({ x, y, w, h }) => [x, y, w, h])).toEqual(ports.map(({ x, y, w, h }) => [x, y, w, h]));
+    expect(portAtUV(deskPanelFace, 0.5, 0.95)).toBeNull(); // the label strip is not a port
   });
 });
 
@@ -89,12 +87,15 @@ describe("cable path", () => {
     return { pos: [p.centerX + dx, slotExtent(p, { u }, 1).centerY, p.frontZ], normal: [0, 0, p.facing], rack: p };
   };
   const pc: Anchor = { pos: [2, 0.2, classroom.minZ + 3], normal: [0, 0, 1] };
-  const outlet: Anchor = { pos: [2.4, 0.02, classroom.minZ + 3.6], normal: [0, 1, 0] };
+  const desk = deskPlacements(store.project.room!).find((d) => d.id === "S6")!;
+  /** Port of the panel on desk S6, `dx` from its middle. */
+  const onDesk = (dx: number): Anchor => ({ pos: [desk.x + dx, deskSize.h + 0.03, desk.z + desk.facing * deskPanel.z], normal: [0, 0, desk.facing], desk });
+  const outlet = onDesk(0.05);
   const seeds = [0, 5, 77, 1234, hashOf("a cable"), hashOf("another")];
 
   test("both ends sit on the ports, also after smoothing", () => {
     for (const seed of seeds) {
-      for (const [a, b] of [[port("IDF70.5", 1), port("IDF70.5", 2)], [port("IDF70.5", 1), port("IDF70.5", 9)], [port("IDF70.5", 1), port("IDF70.4", 4)], [port("IDF70.5", 1), port("IDF70.2", 4)], [pc, outlet], [pc, port("IDF70.2", 3)], [port("IDF70.2", 3), pc]]) {
+      for (const [a, b] of [[port("IDF70.5", 1), port("IDF70.5", 2)], [port("IDF70.5", 1), port("IDF70.5", 9)], [port("IDF70.5", 1), port("IDF70.4", 4)], [port("IDF70.5", 1), port("IDF70.2", 4)], [pc, outlet], [onDesk(-0.15), onDesk(0.1)], [outlet, port("IDF70.1", 3)], [pc, port("IDF70.2", 3)], [port("IDF70.2", 3), pc]]) {
         const path = cablePath(a, b, seed);
         expect(path[0]).toEqual(a.pos);
         expect(path.at(-1)).toEqual(b.pos);
@@ -132,10 +133,22 @@ describe("cable path", () => {
     const through = (path: Vec[]) => path.filter(([x, y, z]) => Math.abs(x - doorBetween.centerX) < doorBetween.width / 2 && y < 0.05 && z > roomSize.width - 0.2 && z < classroom.minZ + 0.2);
     expect(through(cablePath(pc, port("IDF70.2", 3), 9))).toHaveLength(2);
     expect(through(livePath(port("IDF70.2", 3), [3, 1.4, classroom.minZ + 4], 9))).toHaveLength(2);
+    expect(through(cablePath(outlet, port("IDF70.1", 3), 9))).toHaveLength(2);
     expect(through(cablePath(pc, outlet, 9))).toHaveLength(0);
-    expect(cablePath(pc, outlet, 9).slice(2, -2).every((p) => p[1] < 0.05)).toBe(true);
-    // Over the box the cable stays above its top.
-    for (const p of cablePath(pc, outlet, 9)) if (Math.hypot(p[0] - outlet.pos[0], p[2] - outlet.pos[2]) < 0.25) expect(p[1]).toBeGreaterThanOrEqual(outlet.pos[1]);
+  });
+
+  test("from a desk panel over the side edge of the desk; within one panel a loop on the desk in front of it", () => {
+    const over = (path: Vec[]) => path.filter(([x, y, z]) => Math.abs(x - desk.x) < deskSize.w / 2 && Math.abs(z - desk.z) < deskSize.d / 2 && y < deskSize.h);
+    for (const seed of seeds) {
+      expect(over(cablePath(outlet, port("IDF70.1", 3), seed))).toEqual([]);
+      expect(over(cablePath(pc, outlet, seed))).toEqual([]);
+      const loop = cablePath(onDesk(-0.15), onDesk(0.1), seed);
+      for (const [x, y, z] of loop) {
+        expect(y).toBeGreaterThanOrEqual(deskSize.h);
+        expect((z - outlet.pos[2]) * desk.facing).toBeGreaterThanOrEqual(0);
+        expect(Math.abs(x - desk.x)).toBeLessThan(0.2);
+      }
+    }
   });
 
   test("a started cable ends in the hand", () => {

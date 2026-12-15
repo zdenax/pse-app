@@ -1,8 +1,7 @@
 // The two dialogs of the 3D room: the storage (loose devices and the rack part of the catalog) and the
-// list of ports for things without visible ports (a desk PC, a floor box). Both work with keys only.
+// list of ports: of a desk PC, which shows none, and the panel on a desk, enlarged. Both work with keys only.
 
 import { useId, useRef, useState, type KeyboardEvent } from "react";
-import { outletTarget } from "../core/desk-panel";
 import type { Device, DeviceTemplate, PortRef, Project } from "../core/model";
 import { linkAt, resolveRef } from "../core/project";
 import { unitHeight } from "../core/rack";
@@ -10,7 +9,7 @@ import { Modal } from "../ui/components";
 import { categoryName, containsText } from "../ui/czech";
 import { DeviceIcon } from "../ui/DeviceIcon";
 import { looseDevices, rackTemplates } from "./interaction";
-import { outletLines, portLines } from "./port-info";
+import { deskPanelRows, portLines } from "./port-info";
 
 export type StoragePick = { kind: "device"; device: Device } | { kind: "template"; template: DeviceTemplate };
 
@@ -160,9 +159,9 @@ export function Storage({
 
 export interface PortListing {
   title: string;
-  /** Ports of a device, or outlets of a floor box. */
+  /** Ports of a device, or the panel of a desk. */
   ports?: PortRef[];
-  outlets?: string[];
+  panelOf?: string;
 }
 
 export function PortPicker({
@@ -187,10 +186,12 @@ export function PortPicker({
       title: resolveRef(project, ref)?.port.name ?? "?",
       detail: portLines(project, ref, live).slice(1).join(" · "),
     })),
-    ...(listing.outlets ?? []).map((outlet) => {
-      const [title, detail] = outletLines(project, outlet);
-      return { key: outlet, ref: outletTarget(project, outlet)?.ref ?? null, title, detail };
-    }),
+    ...(listing.panelOf === undefined ? [] : deskPanelRows(project, listing.panelOf)).map(({ port, lines: [title, detail] }) => ({
+      key: String(port.port),
+      ref: port.target ?? null,
+      title: `${port.port}. ${title}`,
+      detail,
+    })),
   ];
   const firstFree = rows.find((row) => row.ref && !linkAt(project, row.ref))?.key;
   return (

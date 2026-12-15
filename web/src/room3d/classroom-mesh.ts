@@ -1,22 +1,24 @@
 // The classroom 7.07: the room itself (`buildClassroom`) and its furniture (`buildFurniture`, rebuilt
-// with the project): double desks with monitors, cable trays, PCs (pickable devices) and floor boxes.
+// with the project): double desks with monitors, the patch panel with its sockets and PCs (pickable devices).
 // Positions come from layout.ts and the preset; everything small is merged by Kit.
 
 import { BoxGeometry, CanvasTexture, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, SRGBColorSpace, type Object3D } from "three";
-import type { Device } from "../core/model";
-import type { LabRoom } from "../core/rack";
+import { deskPanelPorts } from "../core/desk-panel";
+import type { Device, Project } from "../core/model";
 import type { Bag } from "./bag";
+import { drawFace } from "./device-face";
 import { Kit } from "./kit";
 import {
   classroom,
   classroomCorridorDoor,
   classroomWindows,
+  deskPanel,
   deskPlacements,
   deskSize,
   doorBetween,
-  floorBoxPosition,
-  floorBoxSize,
+  monitorOffsetX,
   monitorSize,
+  monitorZ,
   pcBottomY,
   pcSize,
   roomSize,
@@ -27,8 +29,8 @@ import {
   type SeatPlacement,
 } from "./layout";
 import { paint, random, type Materials } from "./materials";
-import { chair, coolingPanel, cord, deskCableColors, duct, flange, keyboardAndMouse, monitor, officeChair, panelLamp } from "./props";
-import { boxPixels, maxBoxOutlets, outletRect } from "./port-pick";
+import { cableSnake, chair, coiledCord, coolingPanel, cord, deskCableColors, duct, flange, keyboardAndMouse, monitor, officeChair, panelLamp, phone, powerStrip } from "./props";
+import { deskPanelFace } from "./port-pick";
 import { splitFront, type DeviceMeshInfo } from "./rack-mesh";
 import { colors, doorFrame, floorAndCeiling, floorShadow, lever, wall, windowWall } from "./shell";
 
@@ -310,40 +312,71 @@ export interface Furniture {
   pcs: Mesh[];
   /** Invisible boxes around the monitors; `userData.deviceID` is the PC. */
   screens: Mesh[];
+  /** Invisible: the face of the panel on each desk (`userData.panelOf` = desk id) and the box around it (`userData.panelBoxOf`). */
+  panels: Mesh[];
   /** Solid things a ray from the eye must not pass through to reach a PC. */
   occluders: Mesh[];
 }
 
-export function buildFurniture(room: LabRoom, devices: Map<string, Device>, parent: Object3D, m: Materials, bag: Bag, anisotropy: number): Furniture {
+export function buildFurniture(project: Project, devices: Map<string, Device>, parent: Object3D, m: Materials, bag: Bag, anisotropy: number): Furniture {
   const kit = new Kit();
   const rand = random(99);
   const pcs: Mesh[] = [];
   const screens: Mesh[] = [];
+  const panels: Mesh[] = [];
   const screen = bag.add(new BoxGeometry(monitorSize.w + 0.01, monitorSize.h + 0.01, 0.12));
   const body = bag.add(new MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.55, metalness: 0.2 }));
-  for (const desk of deskPlacements(room)) {
-    kit.at(desk.x, 0, desk.z, desk.facing === 1 ? 0 : Math.PI, () => {
+  const desks = project.room ? deskPlacements(project.room) : [];
+  const faces = pictureMaterial(bag, panelFacesCanvas(project, desks), anisotropy, { roughness: 0.5 });
+  // What the pointer hits on the panels. Never drawn; a little larger than the visible box, which hides what is behind it.
+  const { w, h, boxW, boxH, z: faceZ, back, tilt } = deskPanel;
+  const hitFace = bag.add(new BoxGeometry(w, h, 0.004));
+  const hitBox = bag.add(new BoxGeometry(boxW + 0.004, boxH + 0.004, faceZ - back - 0.004));
+  desks.forEach((desk, i) => {
+    const turn = desk.facing === 1 ? 0 : Math.PI;
+    kit.at(desk.x, 0, desk.z, turn, () => {
       if (desk.teacher) teacherDesk(kit, m);
       else studentDesk(kit, m, rand);
+      panelBox(kit, m);
+      kit.plane(faces, colors.white, w, h, 0, deskSize.h + boxH / 2, faceZ, -tilt, 0, [0, 1 - (i + 1) / desks.length, 1, 1 - i / desks.length]);
     });
+    const hit = (geometry: BoxGeometry, y: number, z: number, rx: number, data: object) => {
+      const mesh = new Mesh(geometry);
+      mesh.position.set(desk.x, y, desk.z + desk.facing * z);
+      mesh.rotation.set(rx, turn, 0, "YXZ");
+      mesh.visible = false;
+      mesh.userData = data;
+      panels.push(mesh);
+    };
+    hit(hitFace, deskSize.h + boxH / 2, faceZ, -tilt, { panelOf: desk.id });
+    hit(hitBox, deskSize.h + boxH / 2, (faceZ + back) / 2 - 0.006, 0, { panelBoxOf: desk.id });
     for (const seat of desk.seats) {
       const device = seat.deviceID ? devices.get(seat.deviceID) : undefined;
       if (!device) continue;
       pcs.push(pcMesh(device, desk, seat, body, bag, anisotropy, kit, m));
       // The PC hangs under the desk top, out of sight from the chair: aiming at its monitor means the PC.
       const target = new Mesh(screen);
-      target.position.set(desk.teacher ? desk.x + desk.facing * 0.12 : seat.x, deskSize.h + 0.15 + monitorSize.h / 2, desk.z - desk.facing * (desk.teacher ? 0.14 : 0.2));
+      target.position.set(seat.x, deskSize.h + 0.15 + monitorSize.h / 2, desk.z + desk.facing * monitorZ);
       target.visible = false;
       target.userData = { deviceID: device.id };
       screens.push(target);
     }
-  }
-  room.floorBoxes.forEach((box, i) => {
-    if (i < room.desks.length) floorBox(parent, kit, m, bag, anisotropy, box.id, box.outlets, floorBoxPosition(i), i === 0);
   });
-  // The occluders include the desk tops; cables and floor box pictures never block the pointer.
+  // The occluders include the desk tops; cables and the picture of the panels never block the pointer.
   const meshes = kit.build(parent, bag);
-  return { pcs, screens, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.desktop) };
+  return { pcs, screens, panels, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.screen || mesh.material === m.desktop) };
+}
+
+/** The faces of the panels of all desks under each other in one picture, so they cost one draw call. */
+function panelFacesCanvas(project: Project, desks: DeskPlacement[]): HTMLCanvasElement {
+  const { width, height, ports } = deskPanelFace;
+  return paint(width, height * Math.max(1, desks.length), (ctx) => {
+    for (const desk of desks) {
+      const labels = deskPanelPorts(project, desk.id);
+      drawFace(ctx, { ...deskPanelFace, ports: ports.map((port, i) => ({ ...port, label: labels[i].label, blank: labels[i].kind === "empty" })) });
+      ctx.translate(0, height);
+    }
+  });
 }
 
 /** White top on a thin steel frame. Local frame: the people sit at +z. */
@@ -354,63 +387,98 @@ function deskTop(kit: Kit, m: Materials): void {
   for (const s of [-1, 1]) {
     kit.box(m.satin, steel, w - 0.08, 0.035, 0.03, 0, h - 0.043, s * (d / 2 - 0.05));
     kit.box(m.satin, steel, 0.03, 0.035, d - 0.1, s * (w / 2 - 0.035), h - 0.043, 0);
-    for (const t of [-1, 1]) kit.box(m.satin, steel, 0.03, h - 0.03, 0.03, s * (w / 2 - 0.03), (h - 0.03) / 2, t * (d / 2 - 0.045));
+    for (const t of [-1, 1]) {
+      kit.box(m.satin, steel, 0.035, h - 0.03, 0.035, s * (w / 2 - 0.03), (h - 0.03) / 2, t * (d / 2 - 0.045));
+      kit.box(m.matte, 0x1a1b1e, 0.036, 0.012, 0.036, s * (w / 2 - 0.03), 0.006, t * (d / 2 - 0.045));
+    }
   }
   floorShadow(kit, m, 0, 0, w + 0.35, d + 0.35, 0.42);
 }
 
-/** Black power strip with round sockets along x. */
-function powerStrip(kit: Kit, m: Materials, x: number, y: number, z: number, len: number): void {
-  kit.round(m.satin, 0x17181b, len, 0.045, 0.06, 0.006, x, y, z);
-  const n = Math.floor(len / 0.062);
-  for (let i = 0; i < n; i++) kit.bar(m.matte, 0x050506, [x - len / 2 + 0.05 + i * 0.06, y + 0.0215, z], [x - len / 2 + 0.05 + i * 0.06, y + 0.024, z], 0.021, 10);
-  kit.box(m.satin, 0xc23a22, 0.022, 0.012, 0.03, x - len / 2 + 0.02, y + 0.022, z);
+/** The black sheet-metal box of the panel between two socket strips, along the edge opposite to the people. */
+function panelBox(kit: Kit, m: Materials): void {
+  const { boxW: w, boxH, z: front, back, tilt } = deskPanel;
+  const { h } = deskSize;
+  const black = 0x1e2024; // powder-coated sheet metal: satin, the glossy screen material looked blue
+  const top = h + boxH;
+  const lean = Math.tan(tilt) * boxH; // the face leans back, the lid starts above it
+  const lid = front - lean / 2 + 0.006;
+  kit.box(m.satin, black, w, 0.003, lid - back, 0, top - 0.0015, (lid + back) / 2);
+  for (const s of [-1, 1]) kit.box(m.satin, black, 0.003, boxH - 0.002, lid - 0.012 - back, s * (w / 2 - 0.0015), h + boxH / 2, (lid - 0.012 + back) / 2);
+  // The plate behind the edge reaches below the desk top and covers where the cables go down.
+  kit.box(m.satin, black, w, boxH + 0.12, 0.003, 0, top - (boxH + 0.12) / 2, back + 0.0015);
+  kit.box(m.matte, 0x0c0d0f, w - 0.006, boxH - 0.004, 0.003, 0, h + boxH / 2, front - 0.016, -tilt); // dark behind the face
+  for (const s of [-1, 1] as const) powerStrip(kit, m, s * (w / 2 + 0.248), h, -deskSize.d / 2 + 0.022, s);
+  floorShadow(kit, m, 0, front + 0.01, w + 0.06, 0.1, 0.4, h + 0.0008);
+}
+
+/** Down from the box: the cable guide, two grommets where the yellow bundles leave the room and the closed floor box. */
+function cablesToFloor(kit: Kit, m: Materials, rand: () => number, shiftZ = 0): void {
+  const { h } = deskSize;
+  const back = -deskSize.d / 2 + shiftZ;
+  const foot: [number, number, number] = [0.17, 0.03, back - 0.07];
+  cableSnake(kit, m, [[0, h - 0.04, back - 0.015], [-0.005, h - 0.24, back - 0.02], [0.02, 0.32, back - 0.03], [0.09, 0.14, back - 0.055], foot]);
+  kit.bar(m.satin, 0xd6d6d2, [foot[0], 0, foot[2]], [foot[0], 0.012, foot[2]], 0.062, 20);
+  for (const [gx, gz] of [[foot[0] - 0.12, foot[2] - 0.05], [foot[0] + 0.11, foot[2] - 0.02]]) {
+    kit.bar(m.satin, 0xf1efe4, [gx, 0, gz], [gx, 0.007, gz], 0.055, 24);
+    kit.bar(m.matte, 0x0d0d0c, [gx, 0, gz], [gx, 0.0078, gz], 0.045, 24);
+    const [dx, dz] = [gx - foot[0], gz - foot[2]];
+    for (let i = 0; i < 9; i++) {
+      const j = () => (rand() - 0.5) * 0.045;
+      cord(kit, m, deskCableColors.yellow, [[foot[0] + dx * 0.1 + j() * 0.5, 0.045, foot[2] + dz * 0.1 + j() * 0.5], [foot[0] + dx * 0.55 + j(), 0.036 + j() * 0.3, foot[2] + dz * 0.55 + j()], [gx + j(), 0.006, gz + j()]], 0.0045);
+    }
+  }
+  // The closed floor box: a grey frame with a floor tile in it; a few cords come out of its slot.
+  const [fx, fz, fw, fd, b] = [0.36, back + 0.3, 0.27, 0.36, 0.032];
+  const grey = 0x53575d;
+  for (const s of [-1, 1]) {
+    kit.box(m.satin, grey, b, 0.006, fd, fx + s * (fw / 2 - b / 2), 0.003, fz);
+    kit.box(m.satin, grey, fw, 0.006, s === 1 ? b : b * 2, fx, 0.003, fz + s * (fd / 2 - (s === 1 ? b / 2 : b)));
+  }
+  const slot = fz - fd / 2 + b;
+  kit.box(m.matte, 0x0b0b0c, 0.11, 0.0066, 0.03, fx - 0.03, 0.0034, slot);
+  for (const [i, c] of [0x141518, 0x141518, 0x1f6b4d, 0x1f6b4d, 0xd9d6cd].entries()) {
+    const sx = fx - 0.07 + i * 0.019;
+    cord(kit, m, c, [[sx, 0.004, slot], [sx - 0.01, 0.035 + (i % 3) * 0.015, slot - 0.05], [(sx + foot[0]) / 2, 0.03 + (i % 2) * 0.03, (slot + foot[2]) / 2], [foot[0] + (i - 2) * 0.014, 0.05 + i * 0.006, foot[2] + 0.03]], i < 2 ? 0.0052 : 0.0034);
+  }
+}
+
+/** Cables of the monitor into the sockets and through the white grommet in the desk top behind it. */
+function monitorCables(kit: Kit, m: Materials, rand: () => number, x: number, side: number): void {
+  const { h } = deskSize;
+  const back = -deskSize.d / 2;
+  const hole: [number, number] = [side * 0.742, back + 0.09];
+  kit.bar(m.satin, 0xf4f3f0, [hole[0], h, hole[1]], [hole[0], h + 0.003, hole[1]], 0.036, 24);
+  kit.bar(m.matte, 0x0d0d0c, [hole[0], h, hole[1]], [hole[0], h + 0.0036, hole[1]], 0.014, 14);
+  for (let i = 0; i < 5; i++) {
+    const j = (k: number) => (rand() - 0.5) * k;
+    const end: [number, number, number] = i < 3 ? [hole[0] + j(0.012), h - 0.01, hole[1] + j(0.012)] : [x + side * (0.02 + i * 0.03), h + 0.05, back + 0.024];
+    cord(kit, m, deskCableColors.black, [[x + j(0.03), h + 0.19, monitorZ - 0.05], [x + j(0.06), h + 0.08, monitorZ - 0.085], [x + side * 0.05 + j(0.08), h + 0.008, monitorZ - 0.11 + j(0.02)], [(x + end[0]) / 2 + j(0.04), h + 0.02 + rand() * 0.02, (monitorZ - 0.1 + end[2]) / 2], end], 0.0034);
+  }
 }
 
 function studentDesk(kit: Kit, m: Materials, rand: () => number): void {
-  const { d, h } = deskSize;
+  const { h } = deskSize;
   deskTop(kit, m);
-  const back = -d / 2;
-  // Cable tray: a black box over the middle of the north edge, sockets on both sides of it.
-  kit.round(m.satin, 0x222429, 0.46, 0.15, 0.17, 0.004, 0, h - 0.03, back - 0.035);
-  kit.box(m.satin, 0x2b2d33, 0.47, 0.006, 0.18, 0, h + 0.047, back - 0.03);
-  for (const s of [-1, 1]) powerStrip(kit, m, s * 0.49, h + 0.023, back + 0.035, 0.5);
-  // White cable spine from the tray down to the floor box, yellow cables inside it and fanned out at the bottom.
-  const spine: [number, number, number][] = [[-0.02, h - 0.1, back - 0.05], [-0.03, 0.48, back - 0.07], [0.02, 0.28, back - 0.12], [0.0, 0.12, back - 0.1], [-0.06, 0.01, back - 0.03]];
-  kit.tube(m.cable, deskCableColors.yellow, spine, 0.019, 16, 6);
-  for (let i = 0; i < 17; i++) {
-    const t = (i / 17) * 4;
-    const k = Math.min(3, Math.floor(t));
-    const f = t - k;
-    const p = (j: number) => spine[k][j] + (spine[k + 1][j] - spine[k][j]) * f;
-    kit.bar(m.satin, 0xedece8, [p(0), p(1), p(2)], [p(0) + (spine[k + 1][0] - spine[k][0]) * 0.17, p(1) + (spine[k + 1][1] - spine[k][1]) * 0.17, p(2) + (spine[k + 1][2] - spine[k][2]) * 0.17], 0.03, 10);
-  }
-  for (let i = 0; i < 5; i++) cord(kit, m, deskCableColors.yellow, [[-0.05, 0.05, back - 0.04], [-0.1 - rand() * 0.06, 0.012, back + rand() * 0.04], [-0.2 + (rand() - 0.5) * 0.12, 0.01, back + 0.05 + (rand() - 0.5) * 0.08]], 0.005);
-
+  cablesToFloor(kit, m, rand);
   for (const s of [-1, 1]) {
-    const x = s * 0.4;
-    const yaw = -s * 0.06 + (rand() - 0.5) * 0.14;
-    monitor(kit, m, x, h, -0.2, yaw);
-    floorShadow(kit, m, x, -0.16, 0.6, 0.42, 0.3, h + 0.001);
-    keyboardAndMouse(kit, m, x - 0.03, h, 0.12 + rand() * 0.03, (rand() - 0.5) * 0.12);
-    // Cables behind the monitor into the sockets.
-    for (let i = 0; i < 3; i++) {
-      const dx = (rand() - 0.5) * 0.16;
-      cord(kit, m, deskCableColors.black, [[x + dx * 0.5, h + 0.19, -0.23], [x + dx, h + 0.05, -0.28], [x + dx * 1.8, h + 0.012, -0.3], [x + dx + s * 0.12, h + 0.05, back + 0.045]], 0.0036);
-    }
-    chair(kit, m, x + (rand() - 0.5) * 0.12, 0.56 + rand() * 0.08, (rand() - 0.5) * 0.35);
+    const x = s * monitorOffsetX.student;
+    monitor(kit, m, x, h, monitorZ, -s * 0.05 + (rand() - 0.5) * 0.1);
+    floorShadow(kit, m, x, monitorZ + 0.04, 0.6, 0.42, 0.3, h + 0.001);
+    keyboardAndMouse(kit, m, x - (s === 1 ? 0.09 : 0.02), h, 0.14 + rand() * 0.03, (rand() - 0.5) * 0.12);
+    monitorCables(kit, m, rand, x, s);
+    chair(kit, m, x * 0.86 + (rand() - 0.5) * 0.12, 0.56 + rand() * 0.08, (rand() - 0.5) * 0.35);
   }
-  // Loose patch cables on the top between the monitors, as left after a lesson.
-  for (let i = 0; i < 4; i++) {
-    const c = [deskCableColors.yellow, deskCableColors.grey, deskCableColors.blue, deskCableColors.grey][i];
-    const y = h + 0.006;
-    cord(kit, m, c, [[-0.12 + i * 0.05, h + 0.05, back + 0.06], [-0.14 + rand() * 0.2, y, back + 0.16], [0.1 - rand() * 0.18, y, back + 0.26 + rand() * 0.08], [0.16 * (rand() - 0.2), y, back + 0.18], [-0.1 + rand() * 0.2, y + 0.004, back + 0.24]], 0.0032);
-  }
+  // Patch cords left on the desk after a lesson: never at the panel, where only real cables are.
+  const left = [deskCableColors.yellow, deskCableColors.grey, deskCableColors.red];
+  const n = 1 + Math.floor(rand() * 2);
+  for (let i = 0; i < n; i++) coiledCord(kit, m, left[Math.floor(rand() * left.length)], (i === 0 ? -1 : 1) * (0.06 + rand() * 0.06), h, 0.27 + (rand() - 0.5) * 0.06, rand);
 }
 
-/** Teacher's desk: closed panels toward the students and on the sides, one monitor, the blue chair. */
+/** Teacher's desk: closed panels toward the students and on the sides, one monitor, the phone, the blue chair. */
 function teacherDesk(kit: Kit, m: Materials): void {
   const { w, d, h } = deskSize;
+  const rand = random(7);
   const white = 0xf4f3f0;
   kit.round(m.satin, 0xf7f6f3, w, 0.028, d, 0.004, 0, h - 0.014, 0);
   kit.box(m.satin, white, w - 0.02, h - 0.03, 0.02, 0, (h - 0.03) / 2, -d / 2 + 0.012);
@@ -421,76 +489,20 @@ function teacherDesk(kit: Kit, m: Materials): void {
     kit.box(m.matte, 0xa9a8a3, 0.39, 0.004, 0.002, -w / 2 + 0.23, 0.22 + i * 0.17, 0.331);
     kit.box(m.metal, 0xa3a7ab, 0.12, 0.012, 0.02, -w / 2 + 0.23, 0.3 + i * 0.15, 0.342);
   }
-  monitor(kit, m, 0.12, h, -0.14, -0.1);
-  floorShadow(kit, m, 0.12, -0.1, 0.6, 0.42, 0.3, h + 0.001);
-  keyboardAndMouse(kit, m, 0.1, h, 0.16, 0.05);
-  kit.round(m.satin, 0x1f6f94, 0.3, 0.03, 0.22, 0.006, -0.32, h + 0.015, -0.12, 0, 0.2); // case with tools
-  kit.box(m.matte, 0xe0bd1c, 0.17, 0.02, 0.07, -0.45, h + 0.01, -0.26, 0, -0.3);
-  for (const [x1, c] of [[0.3, deskCableColors.black], [-0.05, deskCableColors.black], [-0.2, deskCableColors.grey]] as const) {
-    cord(kit, m, c, [[0.12, h + 0.15, -0.18], [x1, h + 0.006, -0.28], [x1 + 0.2, h + 0.006, -0.22], [x1 + 0.25, h + 0.006, -0.33]], 0.0036);
-  }
-  officeChair(kit, m, -0.22, 0.72, 0.5);
+  cablesToFloor(kit, m, rand, 0.2); // behind the closed front
+  const x = monitorOffsetX.teacher;
+  monitor(kit, m, x, h, monitorZ, -0.12);
+  floorShadow(kit, m, x, monitorZ + 0.04, 0.6, 0.42, 0.3, h + 0.001);
+  keyboardAndMouse(kit, m, x - 0.2, h, 0.16, 0.05);
+  monitorCables(kit, m, rand, x, 1);
+  phone(kit, m, 0.68, h, 0.06, -0.5);
+  // Things at the corridor end: the yellow cloth, the remote control of the TV and two pens.
+  kit.round(m.matte, 0xd9a832, 0.2, 0.012, 0.15, 0.005, -0.58, h + 0.006, -0.2, 0, 0.25);
+  kit.round(m.matte, 0xc7a22a, 0.17, 0.012, 0.1, 0.005, -0.59, h + 0.017, -0.21, 0, 0.05);
+  kit.round(m.satin, 0x1a1b1e, 0.048, 0.018, 0.16, 0.006, -0.6, h + 0.01, 0.02, 0, 0.9);
+  for (const [i, c] of [0xc0301f, 0x1d4e9e].entries()) kit.bar(m.satin, c, [-0.42 + i * 0.03, h + 0.006, -0.08], [-0.5 + i * 0.05, h + 0.006, 0], 0.0045, 6);
+  officeChair(kit, m, 0.05, 0.72, 0.5);
   floorShadow(kit, m, 0, 0, w + 0.3, d + 0.3, 0.5);
-}
-
-/** Hatch in the floor with sockets, its lid leaning open at the south edge with the name of the box. */
-function floorBox(parent: Object3D, kit: Kit, m: Materials, bag: Bag, anisotropy: number, id: string, outlets: string[], at: { x: number; z: number }, plain: boolean): void {
-  const { w, d } = floorBoxSize;
-  const material = pictureMaterial(bag, floorBoxCanvas(id, outlets), anisotropy, { roughness: 0.6 });
-  kit.box(m.satin, 0x3b3e43, w + 0.03, 0.006, d + 0.03, at.x, 0.004, at.z);
-  // The picture: the lower half are the sockets, the upper half the lid. It reads from the north.
-  kit.plane(material, colors.white, w, d, at.x, 0.0078, at.z, -Math.PI / 2, 0, [1, 0.5, 0, 0]);
-  const tilt = 0.8;
-  const lidZ = at.z + d / 2 + 0.02;
-  kit.at(at.x, 0.01, lidZ, Math.PI, () => {
-    kit.box(m.satin, 0x55595f, w, d, 0.008, 0, (d / 2) * Math.cos(tilt), -(d / 2) * Math.sin(tilt), -tilt);
-    kit.plane(material, colors.white, w - 0.01, d - 0.01, 0, (d / 2) * Math.cos(tilt) + 0.0048 * Math.sin(tilt), -(d / 2) * Math.sin(tilt) + 0.0048 * Math.cos(tilt), -tilt, 0, [0, 0.5, 1, 1]);
-  });
-  // What the pointer hits: the hatch (first, its top carries the outlets) and the lid. Never drawn.
-  const target = (h: number, depth: number, y: number, z: number, rx: number) => {
-    const mesh = new Mesh(bag.add(new BoxGeometry(w, h, depth)));
-    mesh.position.set(at.x, y, z);
-    mesh.rotation.x = rx;
-    mesh.visible = false;
-    mesh.userData.floorBoxID = id;
-    parent.add(mesh);
-  };
-  target(0.016, d, 0.0005, at.z, 0);
-  target(d, 0.02, 0.01 + (d / 2) * Math.cos(tilt), lidZ + (d / 2) * Math.sin(tilt), tilt);
-  if (plain) for (let i = 0; i < 3; i++) cord(kit, m, deskCableColors.yellow, [[at.x - 0.08 + i * 0.07, 0.02, at.z], [at.x + i * 0.05, 0.12, at.z + 0.06], [at.x + 0.25, 0.04, at.z + 0.12 + i * 0.02], [at.x + 0.45, 0.25, at.z + 0.1]], 0.005);
-}
-
-/** Lower half: two rows of double sockets with outlet numbers; upper half: the lid with "PK1" and the range. */
-function floorBoxCanvas(id: string, outlets: string[]): HTMLCanvasElement {
-  const H2 = boxPixels.h;
-  return paint(boxPixels.w, H2 * 2, (ctx, W) => {
-    ctx.fillStyle = "#5d6167";
-    ctx.fillRect(0, 0, W, H2);
-    ctx.fillStyle = "#e9eaeb";
-    ctx.fillRect(26, 40, W - 52, H2 - 80);
-    ctx.fillStyle = "#15171a";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = "800 150px sans-serif";
-    ctx.fillText(id, W / 2, H2 * 0.43, W - 80);
-    ctx.font = "700 52px sans-serif";
-    if (outlets.length) ctx.fillText(`${outlets[0]} – ${outlets[outlets.length - 1]}`, W / 2, H2 * 0.75, W - 80);
-    ctx.fillStyle = "#26282c";
-    ctx.fillRect(0, H2, W, H2);
-    outlets.slice(0, maxBoxOutlets).forEach((name, i) => {
-      const r = outletRect(i); // shared with the aiming (port-pick.ts)
-      const y = H2 + r.y;
-      ctx.fillStyle = "#f1f1ee";
-      ctx.fillRect(r.x, y, r.w, r.h);
-      ctx.fillStyle = "#101214";
-      ctx.fillRect(r.x + 9, y + 14, r.w - 18, 44);
-      ctx.fillStyle = "#b89a3e";
-      ctx.fillRect(r.x + 14, y + 18, r.w - 28, 8);
-      ctx.fillStyle = "#15171a";
-      ctx.font = "700 25px sans-serif";
-      ctx.fillText(name.replace(/^70\./, ""), r.x + r.w / 2, y + 92, r.w - 4);
-    });
-  });
 }
 
 /** A PC hanging under the desk: the front looks to the seat, at the back are the ports with blue cables. */
@@ -526,11 +538,20 @@ function pcMesh(device: Device, desk: DeskPlacement, seat: SeatPlacement, body: 
   const out = -desk.facing;
   kit.box(m.satin, 0xd9d9d5, w + 0.02, 0.02, 0.06, seat.pcX, y + h / 2 + 0.012, z);
   for (const s of [-1, 1]) kit.box(m.satin, 0xd9d9d5, 0.012, deskSize.h - 0.03 - (y + h / 2), 0.06, seat.pcX + s * (w / 2), (deskSize.h - 0.03 + y + h / 2) / 2, z);
-  for (let i = 0; i < 5; i++) {
-    const cx = seat.pcX - w * 0.3 + i * w * 0.14;
-    const cy = y - h * 0.1 + (i % 3) * 0.06;
-    cord(kit, m, i < 3 ? deskCableColors.blue : deskCableColors.black, [[cx, cy, back], [cx, cy - 0.01, back + out * 0.05], [cx + 0.02, cy - 0.14, back + out * 0.055], [cx + (desk.x - seat.pcX) * 0.12, cy + 0.02, back + out * 0.04], [cx + (desk.x - seat.pcX) * 0.3, 0.63, back + out * 0.06]], 0.0038);
-  }
+  kit.at(seat.pcX, y, back, out === 1 ? 0 : Math.PI, () => { // seen from behind, +z is away from the PC
+    const toPanel = (desk.x - seat.pcX) * out;
+    const up = deskSize.h - 0.05 - y;
+    // COM1 and COM2 with light blue DB9 plugs, then the network cords: all go up to the panel on the desk.
+    for (const [i, [px, py]] of [[-0.035, 0.03], [-0.03, -0.045]].entries()) {
+      kit.round(m.satin, 0x7fc0e6, 0.036, 0.018, 0.035, 0.004, px, py, 0.018);
+      kit.round(m.satin, 0x6db2dc, 0.022, 0.014, 0.02, 0.004, px, py, 0.042);
+      cord(kit, m, 0x7fc0e6, [[px, py, 0.05], [px + 0.01, py - 0.02, 0.075], [px + 0.03, py + 0.06, 0.07 + i * 0.01], [toPanel * 0.2, up - 0.02, 0.04], [toPanel * 0.55, up, 0.02]], 0.0042);
+    }
+    for (const [i, c] of [0x1f6b4d, 0xdad7cf, 0x2c86b8, deskCableColors.black, deskCableColors.black].entries()) {
+      const [px, py] = [0.045 - i * 0.012, 0.06 - i * 0.045];
+      cord(kit, m, c, [[px, py, 0], [px, py - 0.005, 0.04], [px + 0.025, py - 0.05, 0.062], [px - 0.01, py + 0.07, 0.055], [toPanel * 0.15, up - 0.01 * i, 0.045], [toPanel * 0.5, up + 0.005, 0.02 + i * 0.004]], 0.0032);
+    }
+  });
   return mesh;
 }
 
@@ -556,28 +577,23 @@ function pcCanvas(hostname: string): HTMLCanvasElement {
     ctx.beginPath();
     ctx.arc(w / 2, 158, 5, 0, Math.PI * 2);
     ctx.fill();
-    // Back: metal plate with slots, ports, fan and the same label.
-    ctx.fillStyle = "#45494e";
-    ctx.fillRect(w + 10, 10, w - 20, h - 20);
-    ctx.fillStyle = "#1a1b1e";
-    ctx.beginPath();
-    ctx.arc(w + w * 0.62, 190, 66, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#5d6267";
-    ctx.lineWidth = 4;
-    for (let r = 14; r < 66; r += 13) {
-      ctx.beginPath();
-      ctx.arc(w + w * 0.62, 190, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    // Back: grey metal, the power supply, the connectors, the slots and the same label.
+    ctx.fillStyle = "#8f9398";
+    ctx.fillRect(w + 8, 8, w - 16, h - 16);
+    ctx.fillStyle = "#26282c";
+    ctx.fillRect(w + w * 0.62, 100, w * 0.3, 120);
+    ctx.fillStyle = "#6d7176";
+    for (let i = 0; i < 9; i++) for (let k = 0; k < 4; k++) ctx.fillRect(w + w * 0.65 + k * 16, 108 + i * 12, 9, 6);
+    ctx.fillStyle = "#15161a";
+    for (let i = 0; i < 4; i++) ctx.fillRect(w + w * 0.62, 240 + i * 26, 34, 18);
     ctx.fillStyle = "#2b5f86";
-    for (let i = 0; i < 3; i++) ctx.fillRect(w + 24, 130 + i * 34, 34, 22);
-    ctx.fillStyle = "#111214";
-    for (let i = 0; i < 3; i++) ctx.fillRect(w + 24, 232 + i * 30, 34, 20);
-    ctx.fillStyle = "#2a2d30";
-    for (let i = 0; i < 4; i++) ctx.fillRect(w + 24, 340 + i * 30, w - 90, 18);
+    for (let i = 0; i < 2; i++) ctx.fillRect(w + 40, 200 + i * 105, 56, 24);
+    ctx.fillStyle = "#c3c6ca";
+    for (let i = 0; i < 4; i++) ctx.fillRect(w + 24, 370 + i * 34, w - 110, 24);
+    ctx.fillStyle = "#4c5055";
+    for (let i = 0; i < 4; i++) ctx.fillRect(w + 34, 379 + i * 34, w - 150, 5);
     ctx.fillStyle = "#101113";
-    ctx.fillRect(w + 24, 480, 90, 60);
+    ctx.fillRect(w + w - 74, 430, 46, 66);
     ctx.fillStyle = "#f2f2ef";
     ctx.fillRect(w + 24, 24, w - 48, 62);
     ctx.fillStyle = "#15171a";

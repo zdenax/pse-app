@@ -2,19 +2,21 @@
 // numbers (metres, axes of layout.ts); every position comes from the layout or from the anchors.
 //
 // In a rack a cable leaves the port forward, runs to the side of the rack and up or down along it, so
-// it never crosses a device. Between racks it goes over the rod above them. Everything in the
-// classroom lies on the floor and passes to the other room through the door.
+// it never crosses a device. Between racks it goes over the rod above them. In the classroom a cord
+// within one panel of a desk is a loop on the desk; everything else goes over the edge of the desk
+// to the floor and passes to the other room through the door.
 
-import { classroom, doorBetween, rackFrame, rod, roomSize, slotExtent, topOfUnits, unitM, type RackPlacement } from "./layout";
+import { classroom, deskSize, doorBetween, rackFrame, rod, roomSize, slotExtent, topOfUnits, unitM, type DeskPlacement, type RackPlacement } from "./layout";
 
 export type Vec = [number, number, number];
 
-/** One end of a cable. Without `rack` the end is near the floor (a PC, an outlet, the player's hand). */
+/** One end of a cable: in a rack, on the panel of a desk, or near the floor (the player's hand). */
 export interface Anchor {
   pos: Vec;
   /** Unit vector out of the connector. */
   normal: Vec;
   rack?: RackPlacement;
+  desk?: Pick<DeskPlacement, "id" | "x" | "z" | "facing">;
 }
 
 /** A stable number of the link id: the same cable keeps its colour and its lane. */
@@ -75,15 +77,32 @@ const toFloor = (p: RackPlacement, side: number, l: Lane): Vec[] => {
   return [[x, p.bottomY + 0.03, p.frontZ + p.facing * l.out], [x, p.bottomY + 0.02, z], [x, floorY, z]];
 };
 
-/** From an end near the floor down to it; `toward` is the place the cable continues to. */
-function dropToFloor(a: Anchor, toward: Vec): Vec[] {
+/** Cables lie this high on a desk. */
+const onDeskY = deskSize.h + 0.004;
+
+/** From an end outside the racks down to the floor; `toward` is the place the cable continues to. */
+function dropToFloor(a: Anchor, toward: Vec, l: Lane): Vec[] {
+  if (a.desk) {
+    // Over the desk between the monitors and the keyboards, then over its side edge.
+    const { x, z, facing } = a.desk;
+    const side = Math.sign(toward[0] - x) || 1;
+    const lineZ = z - facing * (0.01 + l.shift * 0.5);
+    const edge = x + side * (deskSize.w / 2 + 0.015);
+    return [a.pos, add(a.pos, a.normal, 0.04), [a.pos[0] + side * 0.05, onDeskY, lineZ], [edge - side * 0.03, onDeskY, lineZ], [edge, onDeskY - 0.03, lineZ], [edge, floorY, lineZ]];
+  }
   const out = add(a.pos, a.normal, 0.035);
   const flat = Math.hypot(toward[0] - out[0], toward[2] - out[2]) || 1;
-  const along = (step: number, y: number): Vec => [out[0] + ((toward[0] - out[0]) / flat) * step, y, out[2] + ((toward[2] - out[2]) / flat) * step];
-  if (a.normal[1] < 0.5) return [a.pos, out, along(Math.min(0.12, flat / 3), floorY)];
-  // Out of a floor box: first over its top (an outlet is up to 0.3 m from the edge), then down.
-  const edge = Math.min(0.3, flat * 0.6);
-  return [a.pos, along(0.02, a.pos[1] + 0.03), along(edge, a.pos[1] + 0.012), along(edge + Math.min(0.05, flat * 0.1), floorY)];
+  const step = Math.min(0.12, flat / 3) / flat;
+  return [a.pos, out, [out[0] + (toward[0] - out[0]) * step, floorY, out[2] + (toward[2] - out[2]) * step]];
+}
+
+/** A cord between two ports of one desk panel: a loop lying on the desk in front of it, the longer the further apart. */
+function deskLoop(a: Anchor, b: Anchor, facing: 1 | -1, l: Lane): Vec[] {
+  const [pa, pb] = [add(a.pos, a.normal, 0.034), add(b.pos, b.normal, 0.034)];
+  const reach = facing * Math.min(0.2, 0.06 + 0.35 * dist(pa, pb) + l.shift * 0.25);
+  const y = onDeskY + (l.out - 0.028) * 0.3;
+  const at = (t: number, k: number): Vec => [pa[0] + (pb[0] - pa[0]) * t, y, pa[2] + reach * k];
+  return [a.pos, pa, at(0.08, 0.5), at(0.28, 0.9), at(0.5, 1), at(0.72, 0.9), at(0.92, 0.5), pb, b.pos];
 }
 
 /** The points on the floor of the open door, when the two places are in different rooms. */
@@ -98,17 +117,18 @@ function throughDoor(from: Vec, to: Vec, l: Lane): Vec[] {
 export function cablePath(a: Anchor, b: Anchor, seed: number): Vec[] {
   const l = lane(seed);
   if (a.rack && b.rack) return clean(inRacks(a, a.rack, b, b.rack, seed, l));
+  if (a.desk && a.desk.id === b.desk?.id) return clean(deskLoop(a, b, a.desk.facing, l));
   if (b.rack) return cablePath(b, a, seed).reverse();
   if (a.rack) {
     const side = Math.sign(b.pos[0] - a.rack.centerX) || 1;
     const down = toFloor(a.rack, side, l);
     const foot = down[down.length - 1];
     const door = throughDoor(foot, b.pos, l);
-    return clean([...toSide(a, a.rack, side, l), ...down, ...door, ...dropToFloor(b, door[door.length - 1] ?? foot).reverse()]);
+    return clean([...toSide(a, a.rack, side, l), ...down, ...door, ...dropToFloor(b, door[door.length - 1] ?? foot, l).reverse()]);
   }
   const door = throughDoor(a.pos, b.pos, l);
-  const start = dropToFloor(a, door[0] ?? b.pos);
-  const end = dropToFloor(b, door[door.length - 1] ?? a.pos).reverse();
+  const start = dropToFloor(a, door[0] ?? b.pos, l);
+  const end = dropToFloor(b, door[door.length - 1] ?? a.pos, l).reverse();
   if (door.length > 0) return clean([...start, ...door, ...end]);
   // A slight bow on the floor: a cable is never pulled straight.
   const [p, q] = [start[start.length - 1], end[0]];

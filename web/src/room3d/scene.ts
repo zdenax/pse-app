@@ -17,6 +17,7 @@ import {
   type Object3D,
   type Raycaster,
 } from "three";
+import { deskPanelPorts, panelLabels } from "../core/desk-panel";
 import type { Project } from "../core/model";
 import { unitHeight } from "../core/rack";
 import { Bag } from "./bag";
@@ -39,6 +40,8 @@ export class RoomScene {
   private readonly racks = new Group();
   private readonly byID = new Map<string, Mesh>();
   private readonly furniture = new Group();
+  /** The face of the panel on every desk, by desk id. */
+  readonly deskPanels = new Map<string, Mesh>();
   private readonly hoverOutline: LineLoop;
   private readonly selectionOutline: LineLoop;
   /** Solid things (walls, cabinets, desk tops) that hide a device from a ray. */
@@ -80,7 +83,7 @@ export class RoomScene {
     return [...this.byID.values()];
   }
 
-  /** Rebuilds the devices when the room, a hostname or a model changed; otherwise does nothing. Returns true when rebuilt. */
+  /** Rebuilds the devices when the room, a hostname, a model or a label of a patch panel changed; otherwise does nothing. Returns true when rebuilt. */
   sync(project: Project): boolean {
     const room = project.room;
     const byDevice = new Map(project.devices.map((d) => [d.id, d]));
@@ -88,12 +91,13 @@ export class RoomScene {
       ? room.racks
           .map((r) => `${r.id}/${r.heightU}/${r.wall}/${r.order}:` + r.slots.map((s) => {
             const d = byDevice.get(s.deviceID);
-            return d ? `${s.u}=${d.id},${d.hostname},${d.templateID},${d.ports.length}` : `${s.u}=?`;
+            const labels = d?.category === "patch panel" ? `,${panelLabels(project, d).join()}` : "";
+            return d ? `${s.u}=${d.id},${d.hostname},${d.templateID},${d.ports.length}${labels}` : `${s.u}=?`;
           }).join(";") + "^" + r.top.map((id) => `${id},${byDevice.get(id)?.hostname}`).join(";"))
           .join("|")
       : "";
     const deskSig = room
-      ? "#" + room.floorBoxes.map((b) => `${b.id}:${b.outlets.length}`).join(",") +
+      ? "#" + room.desks.map((d) => deskPanelPorts(project, d.id).map((p) => p.label).join()).join(";") +
         deskPlacements(room).map((d) => `${d.id}@${d.x},${d.z}:` + d.seats.map((s) => {
           const dev = s.deviceID ? byDevice.get(s.deviceID) : undefined;
           return dev ? `${dev.id},${dev.hostname},${dev.templateID}` : "?";
@@ -107,6 +111,7 @@ export class RoomScene {
     this.furniture.clear();
     this.occluders = [];
     this.byID.clear();
+    this.deskPanels.clear();
     this.hoverID = null;
     if (room) {
       const placements = rackPlacements(room);
@@ -120,7 +125,7 @@ export class RoomScene {
         for (const slot of rack.slots) {
           const device = byDevice.get(slot.deviceID);
           if (!device) continue;
-          const mesh = buildDeviceMesh(device, p, slot.u, this.assets, this.dynamic, this.anisotropy);
+          const mesh = buildDeviceMesh(device, p, slot.u, this.assets, this.dynamic, this.anisotropy, panelLabels(project, device));
           this.devices.add(mesh);
           this.byID.set(device.id, mesh);
         }
@@ -137,12 +142,14 @@ export class RoomScene {
           this.byID.set(device.id, mesh);
         }
       }
-      const { pcs, screens, occluders } = buildFurniture(room, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
+      const { pcs, screens, panels, occluders } = buildFurniture(project, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
       for (const pc of pcs) {
         this.devices.add(pc);
         this.byID.set((pc.userData as DeviceMeshInfo).deviceID, pc);
       }
       if (screens.length) this.devices.add(...screens);
+      if (panels.length) this.devices.add(...panels);
+      for (const panel of panels) if (panel.userData.panelOf) this.deskPanels.set(panel.userData.panelOf as string, panel);
       this.occluders.push(...occluders);
     }
     this.applyOutlines();
@@ -171,22 +178,15 @@ export class RoomScene {
     return this.byID.get(id);
   }
 
-  /** Nearest hit of the ray on a device or a floor box (`userData` tells which), or null when a wall or a desk top hides it. */
+  /** Nearest hit of the ray on a device or the panel of a desk (`userData` tells which), or null when a wall or a desk top hides it. */
   pick(raycaster: Raycaster): Intersection | null {
-    const hit = raycaster.intersectObjects([...this.devices.children, ...this.floorBoxes], false)[0];
+    const hit = raycaster.intersectObjects(this.devices.children, false)[0];
     return hit && hit.distance < this.blockedAt(raycaster) ? hit : null;
   }
 
   /** Distance at which a wall, cabinet or desk top stops the ray (Infinity = free). */
   blockedAt(raycaster: Raycaster): number {
     return raycaster.intersectObjects([...this.wallOccluders, ...this.occluders], false)[0]?.distance ?? Infinity;
-  }
-
-  /** Floor boxes by `userData.floorBoxID`. */
-  get floorBoxes(): Mesh[] {
-    const boxes: Mesh[] = [];
-    this.furniture.traverse((item) => item.userData.floorBoxID && boxes.push(item as Mesh));
-    return boxes;
   }
 
   private applyOutlines(): void {

@@ -102,7 +102,7 @@ describe("device face", () => {
   });
 
   test("colours by model", () => {
-    expect(faceStyle(device("IDF70.1-PP")).body).toBe("#1b1b1d");
+    expect(faceStyle(device("IDF70.1-PP")).body).toBe("#17181a");
     expect(faceStyle(device("IDF70.1-SW1")).body).toBe("#3c4858");
     expect(faceStyle(device("IDF70.1-R1")).body).toBe("#b8bdc5");
     expect(faceStyle(device("IDF70.1-VMSW")).body).toBe("#8c9096"); // HP ProCurve

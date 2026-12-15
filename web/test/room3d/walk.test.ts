@@ -9,8 +9,8 @@ import {
   deskSize,
   doorBetween,
   electroDoor,
-  floorBoxPosition,
-  floorBoxSize,
+  deskPanel,
+  monitorSize,
   rackPlacements,
   rackRoomCorridorDoor,
   roomSize,
@@ -221,14 +221,13 @@ describe("classroom 7.07 layout", () => {
     }
   });
 
-  test("each floor box lies at the north edge of its own desk", () => {
-    desks.forEach((d, i) => {
-      const c = floorBoxPosition(i);
-      expect(Math.abs(c.z - d.aabb.minZ)).toBeLessThan(floorBoxSize.d);
-      expect(c.x - floorBoxSize.w / 2).toBeGreaterThan(d.aabb.minX);
-      expect(c.x + floorBoxSize.w / 2).toBeLessThan(d.aabb.maxX);
-    });
-    expect(room.floorBoxes.map((_, i) => floorBoxPosition(i).row)).toEqual([0, 1, 1, 1, 2, 2, 2]);
+  test("the panel box stands at the edge away from the people, the monitors beside it do not hide its ports", () => {
+    expect(deskPanel.back).toBeLessThan(-deskSize.d / 2); // its back plate is behind the edge
+    expect(deskPanel.z).toBeGreaterThan(-deskSize.d / 2);
+    for (const d of desks) {
+      // The sockets take 7...93 % of the panel width (device-face.ts).
+      for (const seat of d.seats) expect(Math.abs(seat.x - d.x) - monitorSize.w / 2).toBeGreaterThan(deskPanel.w * 0.43);
+    }
   });
 });
 

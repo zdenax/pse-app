@@ -1,7 +1,7 @@
 // Furniture and fittings made of simple shapes: monitors, chairs, lamps, ducts, cable bundles.
 // Each function adds the thing to a Kit in its current local frame.
 
-import { BoxGeometry } from "three";
+import { BoxGeometry, CatmullRomCurve3, Vector3 } from "three";
 import type { Kit } from "./kit";
 import { monitorSize } from "./layout";
 import type { Materials } from "./materials";
@@ -14,7 +14,7 @@ export function monitor(kit: Kit, m: Materials, x: number, y: number, z: number,
   const { w, h, d } = monitorSize;
   kit.at(x, y, z, ry, () => {
     const mid = 0.15 + h / 2;
-    kit.round(m.satin, 0x232427, 0.25, 0.014, 0.18, 0.006, 0, 0.007, 0);
+    kit.round(m.metal, 0x83878c, 0.24, 0.012, 0.18, 0.005, 0, 0.006, 0);
     kit.round(m.metal, 0x9a9da1, 0.065, 0.36, 0.02, 0.008, 0, 0.19, -0.045);
     kit.round(m.satin, 0x1d1e21, w, h, d, 0.008, 0, mid, 0);
     kit.round(m.satin, 0x26272b, w * 0.6, h * 0.62, 0.03, 0.012, 0, mid - 0.03, -0.026); // bulge at the back
@@ -161,4 +161,59 @@ export function cord(kit: Kit, m: Materials, color: number, points: V3[], r = 0.
   kit.tube(m.cable, color, points, r, 14, 5);
 }
 
-export const deskCableColors = { blue: 0x2c86b8, yellow: 0xe0bd1c, grey: 0xc9c7c0, black: 0x141518 };
+export const deskCableColors = { blue: 0x2c86b8, yellow: 0xe0bd1c, grey: 0xc9c7c0, red: 0xc8321f, black: 0x141518 };
+
+/** Black strip of 9 type-E sockets along x; the red rocker switch and the lead are at its `end` (+1 / -1). */
+export function powerStrip(kit: Kit, m: Materials, x: number, y: number, z: number, end: 1 | -1): void {
+  const len = 0.488;
+  const h = 0.044;
+  kit.round(m.satin, 0x1b1c20, len, h, h, 0.003, x, y + h / 2, z);
+  for (let i = 0; i < 9; i++) {
+    const sx = x - end * (len / 2 - 0.028 - i * 0.0455);
+    const top = y + h;
+    kit.bar(m.satin, 0x34363b, [sx, top, z], [sx, top + 0.0008, z], 0.0205, 14);
+    kit.bar(m.matte, 0x030304, [sx, top, z], [sx, top + 0.0014, z], 0.0178, 14);
+    kit.bar(m.metal, 0xc9ccd0, [sx, top, z - 0.009], [sx, top + 0.003, z - 0.009], 0.0024, 6); // earth pin
+  }
+  const tip = x + end * len / 2;
+  kit.box(m.satin, 0xd8412a, 0.028, 0.006, 0.02, tip - end * 0.026, y + h, z, 0, 0, end * 0.1);
+  kit.box(m.matte, 0x1f55b5, 0.0014, 0.02, 0.034, tip, y + 0.026, z);
+  kit.box(m.satin, 0x1b1c20, 0.03, 0.003, 0.04, tip + end * 0.012, y + 0.0025, z); // mounting ear
+}
+
+/** White ribbed cable guide along the points with the yellow cables showing between the ribs. */
+export function cableSnake(kit: Kit, m: Materials, points: V3[]): void {
+  kit.tube(m.cable, deskCableColors.yellow, points, 0.023, 24, 8);
+  const curve = new CatmullRomCurve3(points.map((p) => new Vector3(...p)), false, "centripetal");
+  const n = Math.round(curve.getLength() / 0.034);
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [curve.getPointAt(i / n), curve.getPointAt((i + 0.8) / n)];
+    kit.bar(m.satin, 0xe4e3df, [a.x, a.y, a.z], [b.x, b.y, b.z], 0.031, 12);
+  }
+}
+
+/** A patch cord left lying on a desk, coiled up, both plugs loose: nobody can take it for a connection. */
+export function coiledCord(kit: Kit, m: Materials, color: number, x: number, y: number, z: number, rand: () => number): void {
+  const points: V3[] = [];
+  const turn = rand() * 6;
+  for (let i = 0; i <= 22; i++) {
+    const a = turn + i * 0.62;
+    const r = 0.045 + 0.006 * Math.sin(i * 2.1) + (i < 2 || i > 20 ? 0.035 : 0);
+    points.push([x + Math.cos(a) * r * 1.25, y + 0.003 + (i % 5) * 0.0016, z + Math.sin(a) * r]);
+  }
+  kit.tube(m.cable, color, points, 0.0027, 90, 5);
+  for (const [p, q] of [[points[0], points[1]], [points[22], points[21]]]) {
+    kit.box(m.cable, 0xdfe3e6, 0.011, 0.008, 0.022, p[0], p[1] + 0.001, p[2], 0, Math.atan2(p[0] - q[0], p[2] - q[2]));
+  }
+}
+
+/** Black desk phone with a handset on its left side. */
+export function phone(kit: Kit, m: Materials, x: number, y: number, z: number, ry: number): void {
+  kit.at(x, y, z, ry, () => {
+    const black = 0x17181b;
+    kit.round(m.satin, black, 0.18, 0.03, 0.19, 0.008, 0, 0.032, 0, 0.22);
+    kit.box(m.matte, 0x5d6b6a, 0.07, 0.002, 0.035, 0.03, 0.062, -0.055, 0.22);
+    for (let i = 0; i < 12; i++) kit.box(m.matte, 0x3a3c41, 0.016, 0.004, 0.011, 0.008 + (i % 3) * 0.023, 0.054 - Math.floor(i / 3) * 0.0038, -0.01 + Math.floor(i / 3) * 0.019, 0.22);
+    kit.round(m.satin, black, 0.042, 0.028, 0.2, 0.012, -0.065, 0.066, 0, 0.22);
+  });
+}

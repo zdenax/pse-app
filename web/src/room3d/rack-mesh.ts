@@ -166,7 +166,7 @@ export function faceMaterial(mesh: Mesh): MeshStandardMaterial {
 /** The faces sit this far behind the front plane of the rack. */
 const deviceInset = 0.02;
 
-/** A device in its slot, with the face painted from the panel grid. `bag` owns the texture and materials. */
+/** A device in its slot, with the face painted from the panel grid (`labels`: the strip of a patch panel). `bag` owns the texture and materials. */
 export function buildDeviceMesh(
   device: Device,
   p: RackPlacement,
@@ -174,9 +174,10 @@ export function buildDeviceMesh(
   assets: RackAssets,
   bag: Bag,
   anisotropy: number,
+  labels?: (string | null)[],
 ): Mesh {
   const sizeU = unitHeight(device);
-  const layout = layoutFace(device);
+  const layout = layoutFace(device, labels);
   const canvas = document.createElement("canvas");
   canvas.width = layout.width;
   canvas.height = layout.height;

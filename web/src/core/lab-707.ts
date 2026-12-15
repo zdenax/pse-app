@@ -4,6 +4,7 @@
 
 import { makePanelLayout, makePanelSection } from "./panel-layout";
 import { makeTemplate, type CatalogTemplate } from "./template";
+import { consolePanelPorts } from "./desk-panel";
 import { labPC } from "./lab-pc";
 import type { Device, DeviceTemplate } from "./model";
 import { refOfPortNamed } from "./project";
@@ -62,8 +63,6 @@ const teacherBox = { box: "PK1", rackID: "IDF70.6" };
 
 /** The first outlet in port 5; ports 1...4 lead to the school backbone (not connected here), 22...24 are the consoles. */
 const firstOutletPort = 5;
-/** Back port of the panel <- the Console port of the switch: fixed wiring behind the rack. */
-const consolePorts: [panelPort: number, device: string][] = [[24, "SW1"], [23, "SW2"], [22, "SW3"]];
 
 const boxRanges: [string, number, number][] = [
   ["PK1", 1, 8], ["PK2", 9, 24], ["PK3", 25, 40], ["PK4", 41, 56], ["PK5", 57, 72], ["PK6", 73, 88], ["PK7", 89, 104],
@@ -170,9 +169,9 @@ export function loadLab707(store: ProjectStoreAPI): LabRoom {
           u += unitHeight(device);
           return slot;
         });
-        for (const [port, suffix] of consolePorts) {
-          store.connect(refOfPortNamed(placed.get("PP")!, `B${port}`)!, refOfPortNamed(placed.get(suffix)!, "Console")!, "console");
-        }
+        consolePanelPorts.forEach((port, i) => {
+          store.connect(refOfPortNamed(placed.get("PP")!, `B${port}`)!, refOfPortNamed(placed.get(`SW${i + 1}`)!, "Console")!, "console");
+        });
         return { ...rack, slots };
       }),
     };

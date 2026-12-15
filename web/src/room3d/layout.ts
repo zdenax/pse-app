@@ -4,7 +4,6 @@
 // Axes: x = 0 is the window wall, x = 7.8 the corridor wall; z grows to the south (7.09 first, then
 // 7.07); y up. Both rooms share the window and the corridor wall.
 
-import { lab707DeskSpots } from "../core/lab-707";
 import type { LabRoom, Rack, RackSlot } from "../core/rack";
 
 /** One rack unit. */
@@ -63,12 +62,20 @@ export const shaft: Aabb = { id: "shaft", minX: 7.4, maxX: 7.8, minZ: 0, maxZ: 0
 
 /** Double desk for two people (the teacher's desk has the same size). */
 export const deskSize = { w: 1.6, d: 0.8, h: 0.74 };
-export const floorBoxSize = { w: 0.36, d: 0.26 };
+/**
+ * The black box with the 24-port panel in the middle of the desk edge opposite to the people. Local frame of the
+ * desk (they sit at +z): `z` = the face with the ports, `back` = the plate behind the edge, `tilt` = the face leans
+ * back so it can be read from above.
+ */
+export const deskPanel = { w: rackFrame.mountWidth, h: unitM - 0.001, boxW: 0.5, boxH: 0.058, z: -0.205, back: -0.435, tilt: 0.16 };
 /** PC hanging under the desk top: size, distance from the middle of the desk and height of its bottom. */
 export const pcSize = { w: 0.18, h: 0.4, d: 0.42 };
-export const pcOffsetX = 0.54;
-export const pcBottomY = 0.2;
+export const pcOffsetX = 0.62;
+export const pcBottomY = 0.28;
 export const monitorSize = { w: 0.55, h: 0.33, d: 0.035 };
+/** Monitors stand on both sides of the panel: distance from the middle of the desk, z of the foot (local frame). */
+export const monitorOffsetX = { student: 0.5, teacher: 0.53 };
+export const monitorZ = -0.17;
 /** TV on the front (north) wall, whiteboard on the back (south) wall. */
 export const tv = { x: 3.95, y: 1.5, w: 1.8, h: 1.1 };
 export const whiteboard = { x: 3.4, y: 1.55, w: 2.9, h: 1.2 };
@@ -97,7 +104,7 @@ export interface DeskPlacement {
   seats: SeatPlacement[];
 }
 
-/** Desk `i` stands over floor box `i`. */
+/** Desk `i` has outlet group `i`. */
 export function deskPlacements(room: Pick<LabRoom, "floorBoxes" | "desks">): DeskPlacement[] {
   return room.desks.map((desk, i) => {
     const facing = desk.rotation === 180 ? -1 : 1;
@@ -112,17 +119,12 @@ export function deskPlacements(room: Pick<LabRoom, "floorBoxes" | "desks">): Des
       aabb: { id: desk.id, minX: desk.x - w / 2, maxX: desk.x + w / 2, minZ: desk.z - d / 2, maxZ: desk.z + d / 2 },
       seats: desk.seats.map((seat, n) => {
         const side = desk.seats.length === 1 ? 0 : n === 0 ? -1 : 1;
-        // The teacher's PC: at the window end (the drawers are at the other one), close to the chair.
-        return { ...seat, x: desk.x + side * 0.4, pcX: desk.x + (side || -1) * pcOffsetX, pcZ: desk.z + facing * (side === 0 ? 0.16 : -0.08) };
+        // The teacher's monitor and PC are at the window end (the drawers are at the other one), the PC close to the chair.
+        const x = desk.x + (side === 0 ? -monitorOffsetX.teacher : side * monitorOffsetX.student);
+        return { ...seat, x, pcX: desk.x + (side || -1) * pcOffsetX, pcZ: desk.z + facing * (side === 0 ? 0.16 : -0.11) };
       }),
     };
   });
-}
-
-/** Centre of floor box `index`: at the north edge of its desk. Row 0 = the teacher, 1 and 2 = the desks. */
-export function floorBoxPosition(index: number): { x: number; z: number; row: number } {
-  const desk = lab707DeskSpots[index];
-  return { x: desk.x - 0.2, z: desk.z - deskSize.d / 2 + 0.05, row: Math.ceil(index / 3) };
 }
 
 /** Where the camera starts: in 7.07 by the corridor door, looking west over the classroom (photo 51). */

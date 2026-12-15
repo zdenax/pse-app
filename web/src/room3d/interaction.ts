@@ -7,20 +7,23 @@
 import type { Device, DeviceTemplate, PortRef, Project } from "../core/model";
 import { patchPanel2s } from "../core/lab-707";
 import { isVirtualPort } from "../core/lab-pc";
-import { linkAt, linksOfDevice } from "../core/project";
+import { backPorts, consoleWiring, isFixedConsoleLink } from "../core/desk-panel";
+import { linkAt, linksOfDevice, resolveRef } from "../core/project";
 import { freeSlots, isRackMountable, placeInRack, placeOnTop, takeFromRack, unitHeight, type LabRoom, type Rack } from "../core/rack";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { errorMessage } from "../ui/app-model";
 import { plural } from "../ui/czech";
-import { portName } from "./port-info";
+import { otherSide, portName } from "./port-info";
 
 /** What the player aims at. */
 export type Target =
   | { kind: "port"; ref: PortRef }
   | { kind: "device"; deviceID: string }
   | { kind: "pc"; deviceID: string }
-  | { kind: "box"; boxID: string }
-  | { kind: "outlet"; boxID: string; outlet: string; ref: PortRef | null }
+  /** The box of the panel on a desk, beside its ports. */
+  | { kind: "deskPanel"; deskID: string }
+  /** A port of it; `ref` is what a cord in it is really plugged into (null = nothing behind it). */
+  | { kind: "deskPort"; deskID: string; port: number; ref: PortRef | null }
   /** Only with a device in the hands: where it would go. */
   | { kind: "slot"; rackID: string; u: number; sizeU: number; ok: boolean }
   | { kind: "top"; rackID: string };
@@ -126,7 +129,10 @@ export class Interaction {
     return { kind: "slot", rackID, sizeU, ...slotTarget(rack, at, sizeU, heights(this.store.project)) };
   }
 
-  /** Takes a device out of a rack or from its top. Cables are unplugged only after a second press. */
+  /**
+   * Takes a device out of a rack or from its top. Cables are unplugged only after a second press; the hidden
+   * console cable behind the rack does not count, it just goes away (and comes back in `place`).
+   */
   take(deviceID: string): Outcome {
     const { project } = this.store;
     const room = liveRoom(project);
@@ -136,9 +142,9 @@ export class Interaction {
     if (busy) return refused(busy);
     if (placeOf(room, deviceID) === "desk") return refused("Počítače na stolech se nepřenášejí.");
     const links = linksOfDevice(project, deviceID);
-    if (links.length > 0 && this.armed !== deviceID) {
+    const n = links.filter((link) => !isFixedConsoleLink(project, link)).length;
+    if (n > 0 && this.armed !== deviceID) {
       this.armed = deviceID;
-      const n = links.length;
       return refused(
         `${device.hostname} má zapojeno ${n} ${plural(n, "kabel", "kabely", "kabelů")}. Stiskněte F znovu: ${n === 1 ? "odpojí se" : "odpojí se všechny"} a zařízení vezmete.`,
       );
@@ -173,21 +179,32 @@ export class Interaction {
     return outcome;
   }
 
-  /** Puts the held device where the player aims (a slot or the top of a rack). */
+  /**
+   * Puts the held device where the player aims (a slot or the top of a rack). In a slot the fixed console cable
+   * behind the rack is plugged back: of the switch, or of every switch there when it is the panel that came back.
+   */
   place(target: Target | null): Outcome {
     const held = this.held;
     const room = liveRoom(this.store.project);
     if (!held || !room) return refused("V ruce nic není.");
     if (target?.kind !== "slot" && target?.kind !== "top") return refused("Namiřte na volné místo ve skříni.");
-    const outcome = this.step(() =>
-      this.store.setRoom(
-        target.kind === "top"
-          ? placeOnTop(room, target.rackID, held.id)
-          : placeInRack(room, target.rackID, target.u, held.id, unitHeight(held), heights(this.store.project)),
-      ),
-    );
-    if (outcome.ok) this._held = null;
-    return outcome;
+    const wired: string[] = [];
+    const outcome = this.step(() => {
+      if (target.kind === "top") return this.store.setRoom(placeOnTop(room, target.rackID, held.id));
+      const next = placeInRack(room, target.rackID, target.u, held.id, unitHeight(held), heights(this.store.project));
+      this.store.setRoom(next);
+      const ids = backPorts(held).length > 0 ? next.racks.find((rack) => rack.id === target.rackID)!.slots.map((slot) => slot.deviceID) : [held.id];
+      for (const id of ids) {
+        const device = this.store.project.devices.find((item) => item.id === id);
+        const ends = device && consoleWiring(this.store.project, target.rackID, device);
+        if (!ends) continue;
+        this.store.connect(...ends, "console");
+        wired.push(`${device.hostname} na portu ${resolveRef(this.store.project, ends[0])!.port.name.slice(1)}`);
+      }
+    });
+    if (!outcome.ok) return outcome;
+    this._held = null;
+    return done(wired.length > 0 ? `Konzole je vzadu zapojená na panel: ${wired.join(", ")}.` : "");
   }
 
   /** First click starts a cable (type from the toolbar), the second one plugs it in. */
@@ -283,12 +300,14 @@ export function hintsFor(project: Project, hands: Interaction, target: Target | 
     return hints;
   }
   const { pending } = hands;
-  const ref = target?.kind === "port" || target?.kind === "outlet" ? target.ref : null;
+  const ref = target?.kind === "port" || target?.kind === "deskPort" ? target.ref : null;
+  const far = pending && otherSide(project, pending);
+  if (far) hints.push({ key: "", label: far });
   if (ref) {
     const used = !!linkAt(project, ref);
     if (!used) hints.push({ key: "klik", label: pending ? "zapojit kabel" : "začít kabel", action: "primary" });
     else if (!pending) hints.push({ key: "X", label: "odpojit kabel", action: "unplug" });
-  } else if (target?.kind === "box") hints.push({ key: "klik", label: "vybrat zásuvku", action: "primary" });
+  } else if (target?.kind === "deskPanel") hints.push({ key: "klik", label: "porty panelu", action: "primary" });
   else if (target?.kind === "pc") hints.push({ key: "klik", label: "porty počítače", action: "primary" });
   if (pending) {
     hints.push({ key: "Z / pravé tl.", label: "zrušit kabel", action: "cancel" });
