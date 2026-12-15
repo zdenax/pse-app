@@ -8,13 +8,13 @@ import type { Outcome } from "./interaction";
 import { doorBoxes } from "./layout";
 import { blocked, type Pos } from "./walk";
 
-export type FixtureKind = "light" | "door" | "window" | "locked";
+export type FixtureKind = "light" | "door" | "window" | "locked" | "tv" | "camera";
 export interface Fixture {
   kind: FixtureKind;
-  /** Lights: "7.07", "7.09". Door: "7.07-7.09". Windows: "7.09", "7.07-1" (north), "7.07-2". Locked: see `names`. */
+  /** Lights: "7.07", "7.09". Door: "7.07-7.09". Windows: "7.09", "7.07-1" (north), "7.07-2". TV and camera: "7.07". Locked: see `names`. */
   id: string;
 }
-/** `on`: the light is on, the door is open, the window is tilted; always false for a locked door. Sent when it starts to move. */
+/** `on`: the light is on, the door is open, the window is tilted, the TV is on, the camera is turned to the wall; always false for a locked door. Sent when it starts to move. */
 export type FixtureListener = (kind: FixtureKind, id: string, on: boolean) => void;
 
 const names: Record<string, string> = {
@@ -25,7 +25,7 @@ const names: Record<string, string> = {
 };
 
 export class Fixtures {
-  /** Keys of the fixtures that are not as at the start (lights on, door open, windows closed). */
+  /** Keys of the fixtures that are not as at the start (lights on, door open, windows closed, TV off, camera watching the room). */
   private readonly changed = new Set<string>();
   private readonly listeners = new Set<FixtureListener>();
 
@@ -61,6 +61,7 @@ export class Fixtures {
 }
 
 export const fixtures = new Fixtures();
+export const tvFixture: Fixture = { kind: "tv", id: "7.07" };
 export const onFixture = (listener: FixtureListener): (() => void) => fixtures.subscribe(listener);
 
 /** Texts: the name for the tooltip and what a click does now. */
@@ -72,6 +73,10 @@ export function fixtureText({ kind, id }: Fixture, on: boolean): { name: string;
       return { name: names[id], action: on ? "zavřít dveře" : "otevřít dveře" };
     case "window":
       return { name: `Okno ${id.slice(0, 4)}`, action: on ? "zavřít okno" : "vyklopit okno" };
+    case "tv":
+      return { name: "Televize (obraz PC učitele)", action: on ? "vypnout televizi" : "zapnout televizi" };
+    case "camera":
+      return { name: on ? "Kamera (otočená ke zdi)" : "Kamera", action: on ? "otočit kameru do učebny" : "otočit kameru ke zdi" };
     case "locked":
       return { name: names[id], action: "zkusit kliku" };
   }

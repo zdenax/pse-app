@@ -76,3 +76,22 @@ test("switches, the narrow window sash and the locked doors can be aimed at; a h
   expect(bag.size).toBeGreaterThan(0);
   bag.dispose();
 });
+
+test("the TV and the camera can be aimed at; the camera turns from the room to the wall and back", () => {
+  const { fx, aim } = layer();
+  const tv: Fixture = { kind: "tv", id: "7.07" };
+  const camera: Fixture = { kind: "camera", id: "7.07" };
+  expect(aim([3.9, 1.6, 5.5], [3.9, 1.5, 2.8]).hit).toEqual(tv);
+  expect(aim([1.5, 1.6, 5], [0.22, 2.53, 2.9]).hit).toEqual(camera);
+  expect([fixtures.isOn(tv), fixtures.isOn(camera)]).toEqual([false, false]);
+  expect(fixtures.use(tv, null)).toEqual({ ok: true, message: "" });
+  expect(fixtures.isOn(tv)).toBe(true);
+  expect(fx.moving).toBe(false); // only the picture changes
+  fixtures.use(camera, null);
+  expect(fx.moving).toBe(true);
+  fx.step(1);
+  expect(fx.moving).toBe(false);
+  fixtures.use(tv, null);
+  fixtures.use(camera, null);
+  fx.step(Infinity);
+});

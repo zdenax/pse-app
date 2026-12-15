@@ -289,7 +289,7 @@ a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `W
 | `props.ts` | Nábytek a vybavení: monitor, židle, světla, chladicí panel, potrubí, svazky kabelů | ne |
 | `rack-mesh.ts` | Skříně, štítky, list „port – zásuvka“ na boku (z `outletMap`), box zařízení s texturou čela | ne |
 | `rack-room-mesh.ts` | Místnost 7.09 | ne |
-| `fixtures.ts` | Stav světel, dveří a oken, odmítnutí, texty, `onFixture` (viz Světla, dveře a okna) | ano |
+| `fixtures.ts` | Stav světel, dveří, oken, televize a kamery, odmítnutí, texty, `onFixture` (viz Světla, dveře, okna, televize a kamera) | ano |
 | `fixtures-mesh.ts` | Pohyblivé díly místnosti a jejich animace | zaměření a pohyb ano, vzhled ne |
 | `room-light.ts` | Ztlumení místnosti se zhasnutými světly (doplněk shaderů) | ne (WebGL) |
 | `classroom-mesh.ts` | Učebna 7.07: místnost (`buildClassroom`) a nábytek s PC a panelem na stole (`buildFurniture`) | ne |
@@ -467,7 +467,7 @@ hráče a ne při omezeném pohybu nastaveném v systému). Je to vzhled, ne sku
 blokovaný STP svítí oranžově bez blikání; patch panel LED nemá.
 Barva kabelu: řada podle typu, odstín podle id linku.
 
-## Světla, dveře a okna
+## Světla, dveře, okna, televize a kamera
 
 Míří se na ně stejně jako na zařízení (dosah 4 m, v rozhledu kurzorem), nejbližší věc vyhrává, takže portům nic nezakrývají.
 Je to jen stav obrazovky: neukládá se, nedělá krok zpět, přežije přepnutí do 2D a zpět, obnovení stránky ho vynuluje.
@@ -479,6 +479,8 @@ S rozdělaným kabelem i se zařízením v ruce fungují taky a kabel ani zaří
 | Světla 7.09 | vypínač vedle dveří na chodbu a druhý mezi skříňkami a dveřmi do 7.07 (fotky 06, 81) |
 | Dveře 7.07–7.09 | klik na křídlo, 0,6 s. Zavřené jsou zeď pro chůzi i míření. Neprojdou hráčem: „Stojíte ve dveřích.“, při otevírání „Dveře se otevírají k vám, ustupte.“ |
 | Okna | v každém ze tří se vyklápí úzké křídlo (8°, dole na pantech, klička nahoru); široká část je na fotkách pevná |
+| Televize | zapne a vypne se klikem na ni. Ukazuje stejný obraz jako monitor PC učitele (stejná textura, 1:1); nesedí-li u něj ještě nikdo, zapne ho. Bez PC učitele v projektu svítí modře |
+| Kamera v rohu u okna | otočí se ke zdi a zpět (0,9 s) |
 | Dveře na chodbu a do elektrolabu | klička cukne, „Zamčeno.“ |
 
 - **Kabel ve dveřích** nevadí: leží na podlaze a projde mezerou 14 mm pod křídlem (`doorLeaf.gap`, hlídá test). Tou mezerou je
@@ -644,3 +646,18 @@ Kód: `canvas/rack-view.ts` (členství, rozměry, rozmístění, čisté funkce
 Panel `-2s` má jednu sekci s rozložením `topRowThenBottomRow`: F1–F24 nahoře, B1–B24 pod nimi. Sekce s různým
 `row` by stály vedle sebe, `panelGrid` je skládá vždy zleva doprava. 3D čelo bere dál jen horní řadu. Projekty uložené
 se starou šablonou si nesou původní široké rozložení.
+
+## Převzetí změn z NetLabu
+
+Učebna a obrazovka PC se vyvíjejí v NetLabu (`netlab-web`, `verze4/web`). Složky `room3d/` a `pc/` a soubory
+`core/{desk-panel,lab-707,lab-pc,rack,rack-moves}.ts` a `cli/sim/{live-ports,patch-panels,serial}.ts` jsou v obou projektech
+stejné (tady navíc `pc/demo.tsx` a `pc/mock-backend.ts`). Nová verze se převezme skriptem:
+
+```sh
+web/scripts/from-netlab.sh <cesta k netlab-web>   # zkopíruje, spustí typecheck a testy
+git diff                                          # toto repo je veřejné, projít, co přibylo
+```
+
+Úpravy těchto souborů proto dělat v NetLabu, jinak je další převzetí přepíše. Štítek „Navíc“ z NetLabu je tady prázdná
+komponenta `ui/Extra.tsx`. Co společné soubory potřebují odjinud (`core/store-api.ts`, `ui/components.tsx`, `ui/app-model.ts` …),
+má každý projekt svoje; když tam něco chybí, ohlásí to typecheck.

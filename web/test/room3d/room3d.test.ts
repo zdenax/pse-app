@@ -22,7 +22,7 @@ describe("room3d layout", () => {
     const at = (id: string) => placements.find((p) => p.id === id)!;
     expect(at("IDF70.1").wall).toBe("north");
     expect(at("IDF70.2").wall).toBe("south");
-    // Each wall has its own positions (estimates from the Matterport walk).
+    // Each wall has its own positions (estimates from a 3D scan).
     expect(["IDF70.1", "IDF70.3", "IDF70.5"].map((id) => at(id).centerX)).toEqual([0.8, 2.9, 4.9]);
     expect(["IDF70.2", "IDF70.4", "IDF70.6"].map((id) => at(id).centerX)).toEqual([1.6, 3.5, 5.3]);
     expect(at("IDF70.1").facing).toBe(1);

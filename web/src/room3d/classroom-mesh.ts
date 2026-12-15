@@ -55,8 +55,7 @@ export function buildClassroom(parent: Object3D, m: Materials, bag: Bag, anisotr
   // Front wall: TV, thermostat. The frame of the door to 7.09 is built with 7.09.
   television(kit, m, bag, anisotropy);
   kit.round(m.satin, colors.trim, 0.11, 0.15, 0.02, 0.005, 2.95, 2.2, minZ + 0.01);
-  kit.round(m.satin, 0xe9e9e6, 0.09, 0.09, 0.07, 0.02, 0.22, 2.55, minZ + 0.05); // camera
-  kit.bar(m.matte, 0x15161a, [0.22, 2.53, minZ + 0.08], [0.24, 2.5, minZ + 0.13], 0.026, 12);
+  kit.round(m.satin, 0xe9e9e6, 0.09, 0.09, 0.07, 0.02, 0.22, 2.55, minZ + 0.05); // base of the camera (fixtures-mesh.ts)
   sinkCabinet(kit, m);
 
   // Back wall: whiteboard and coat hooks.
@@ -271,7 +270,7 @@ function board(kit: Kit, m: Materials, bag: Bag, anisotropy: number): void {
       line(sx, sy, cx, cy - 18);
       pc(cx, cy);
     }
-    text("10.0.12.0/30", 600, 168, 20);
+    text("192.0.2.0/30", 600, 168, 20);
     text("trunk", 892, 298, 20);
     text("OSPF area 0", 560, 350, 22);
     pen("#b4553f", 3);
@@ -285,7 +284,7 @@ function board(kit: Kit, m: Materials, bag: Bag, anisotropy: number): void {
     ["VLAN 10", "VLAN 20", "VLAN 30", "VLAN 99"].forEach((s, i) => text(s, 1270, 110 + i * 42, 28));
     pen("#4a7f62", 3);
     text("PC01 - PC12", 90, 80, 26);
-    text("192.168.10.0/24", 90, 116, 24);
+    text("198.51.100.0/24", 90, 116, 24);
     ctx.beginPath();
     ctx.arc(160, 250, 20, -0.9, 0.9);
     ctx.arc(160, 250, 36, 0.8, -0.8, true);

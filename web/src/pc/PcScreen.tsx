@@ -49,7 +49,7 @@ export function PcScreen({ store, deviceID, onLeave, makeBackend }: PcScreenProp
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    // In the room, Z is taken before it gets here; this is for the demo page.
+    // In the room, Z is taken before it gets here (Room3DHost).
     if (event.key === "Escape" || (event.key.toLowerCase() === "z" && !isEditable(event.target))) {
       event.preventDefault();
       event.stopPropagation();
@@ -99,7 +99,7 @@ export function PcScreen({ store, deviceID, onLeave, makeBackend }: PcScreenProp
 
 export default PcScreen;
 // The 3D room loads this chunk once and paints its monitors with the same code.
-export { usedPCs } from "./lab-pc-screen";
+export { labPCScreen, usedPCs } from "./lab-pc-screen";
 export { ScreenPicture } from "./screen-picture";
 
 // MARK: Desktop icons

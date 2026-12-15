@@ -1,15 +1,16 @@
 // The lit monitors: a PC somebody has sat at shows its real screen, every other monitor stays the black
 // glass that is part of the furniture. One plane and one texture per used PC; the picture itself is
-// painted in src/pc (own chunk), from the programs running there.
+// painted in src/pc (own chunk), from the programs running there. The TV shows the very same picture as the
+// monitor of the teacher.
 
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from "three";
 import type { ProjectStoreAPI } from "../core/store-api";
 import type { ScreenPicture } from "../pc/screen-picture";
-import { pictureSize } from "./layout";
+import { pictureSize, teacherPC, tv, tvPicture } from "./layout";
 import type { RoomScene } from "./scene";
 
 /** The chunk of the PC screen, as far as it is needed here. */
-export type PcScreens = Pick<typeof import("../pc/PcScreen"), "usedPCs" | "ScreenPicture">;
+export type PcScreens = Pick<typeof import("../pc/PcScreen"), "usedPCs" | "labPCScreen" | "ScreenPicture">;
 
 interface Lit {
   mesh: Mesh<PlaneGeometry, MeshBasicMaterial>;
@@ -20,12 +21,20 @@ interface Lit {
 export class MonitorLayer {
   private readonly lit = new Map<string, Lit>();
   private readonly plane = new PlaneGeometry(pictureSize.w, pictureSize.h);
+  /** Plain blue without a map = no signal. */
+  private readonly tv = new Mesh(new PlaneGeometry(tvPicture.w, tvPicture.h), new MeshBasicMaterial({ toneMapped: false }));
 
-  constructor(private readonly room: RoomScene, private readonly store: ProjectStoreAPI, private readonly anisotropy: number) {}
+  constructor(private readonly room: RoomScene, private readonly store: ProjectStoreAPI, private readonly anisotropy: number) {
+    this.tv.position.set(tv.x, tvPicture.y, tvPicture.z);
+    this.tv.visible = false;
+    room.scene.add(this.tv);
+  }
 
-  /** Brings the monitors up to date; `force` paints all of them again. Returns true when there is something new to draw. */
-  refresh({ usedPCs, ScreenPicture }: PcScreens, force = false): boolean {
+  /** Brings the monitors and the TV up to date; `force` paints all of them again. Returns true when there is something new to draw. */
+  refresh({ usedPCs, labPCScreen, ScreenPicture }: PcScreens, tvOn: boolean, force = false): boolean {
     let changed = false;
+    const teacher = tvOn ? teacherPC(this.store.project.room) : null;
+    if (teacher) labPCScreen(this.store, teacher); // turns the PC on when nobody has sat at it yet
     const used = usedPCs(this.store);
     const { pictures } = this.room;
     for (const [id, { picture }] of this.lit) {
@@ -58,7 +67,17 @@ export class MonitorLayer {
         changed = true;
       }
     }
-    return changed;
+    return this.showTV(tvOn, (teacher && this.lit.get(teacher)?.texture) || null) || changed;
+  }
+
+  private showTV(on: boolean, picture: CanvasTexture | null): boolean {
+    const { material } = this.tv;
+    if (this.tv.visible === on && material.map === picture) return false;
+    this.tv.visible = on;
+    material.map = picture;
+    material.color.setHex(picture ? 0xffffff : 0x0b2f7a);
+    material.needsUpdate = true;
+    return true;
   }
 
   isLit(id: string): boolean {
@@ -77,5 +96,8 @@ export class MonitorLayer {
   dispose(): void {
     for (const id of [...this.lit.keys()]) this.remove(id);
     this.plane.dispose();
+    this.room.scene.remove(this.tv);
+    this.tv.geometry.dispose();
+    this.tv.material.dispose();
   }
 }

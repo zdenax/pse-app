@@ -56,11 +56,12 @@ describe("collapsePatchPanels", () => {
     expect(collapsePatchPanels(store.project).links).toHaveLength(1);
   });
 
-  test("old one-group panel is left alone", () => {
+  test("a panel with front ports only is left alone", () => {
     const store = makeStore();
-    store.addDevice("patch-panel-24-cat6a", { x: 0, y: 0 }, "OLD");
+    const front = { ...patchPanel2s, id: "front-only", portGroups: patchPanel2s.portGroups.slice(0, 1), layout: undefined };
+    store.addDeviceFromTemplate(front, { x: 0, y: 0 }, "OLD");
     store.addDevice("cisco-catalyst-2960-24", { x: 0, y: 0 }, "SW1");
-    store.connect(ref(store, "OLD", "1 IDF7.2"), ref(store, "SW1", "Fa0/1"));
+    store.connect(ref(store, "OLD", "F1"), ref(store, "SW1", "Fa0/1"));
     expect(collapsePatchPanels(store.project)).toBe(store.project);
   });
 });

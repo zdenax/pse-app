@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { defaultSessionName, defaultSettings, sanitize, SavedSessions } from "../../src/pc/putty-settings";
-import { vlanHint, vmSwitchPort, parseVlan } from "../../src/pc/vlan";
+import { lab707VMSwitchPort } from "../../src/core/lab-707";
+import { vlanHint, parseVlan } from "../../src/pc/vlan";
 import { garble } from "../../src/pc/line-console";
 
 function memory() {
@@ -62,17 +63,17 @@ describe("saved sessions", () => {
 describe("VLAN hint", () => {
   test("ports of the VM switch from the paper on the cabinet", () => {
     // 70.1: base 2010
-    expect(vmSwitchPort(2011)).toEqual({ rack: "70.1", port: 1 });
-    expect(vmSwitchPort(2019)).toEqual({ rack: "70.1", port: 9 });
-    expect(vmSwitchPort(2010)).toEqual({ rack: "70.1", port: 10 });
-    expect(vmSwitchPort(2021)).toEqual({ rack: "70.1", port: 11 });
-    expect(vmSwitchPort(2029)).toEqual({ rack: "70.1", port: 19 });
-    expect(vmSwitchPort(2020)).toEqual({ rack: "70.1", port: 20 });
+    expect(lab707VMSwitchPort(2011)).toEqual({ rack: "70.1", port: 1 });
+    expect(lab707VMSwitchPort(2019)).toEqual({ rack: "70.1", port: 9 });
+    expect(lab707VMSwitchPort(2010)).toEqual({ rack: "70.1", port: 10 });
+    expect(lab707VMSwitchPort(2021)).toEqual({ rack: "70.1", port: 11 });
+    expect(lab707VMSwitchPort(2029)).toEqual({ rack: "70.1", port: 19 });
+    expect(lab707VMSwitchPort(2020)).toEqual({ rack: "70.1", port: 20 });
     // 70.3: base 2050; 70.6: base 2110
-    expect(vmSwitchPort(2050)).toEqual({ rack: "70.3", port: 10 });
-    expect(vmSwitchPort(2129)).toEqual({ rack: "70.6", port: 19 });
-    expect(vmSwitchPort(2130)).toBeNull();
-    expect(vmSwitchPort(2009)).toBeNull();
+    expect(lab707VMSwitchPort(2050)).toEqual({ rack: "70.3", port: 10 });
+    expect(lab707VMSwitchPort(2129)).toEqual({ rack: "70.6", port: 19 });
+    expect(lab707VMSwitchPort(2130)).toBeNull();
+    expect(lab707VMSwitchPort(2009)).toBeNull();
   });
 
   test("text of the hint and the parsing of the field", () => {

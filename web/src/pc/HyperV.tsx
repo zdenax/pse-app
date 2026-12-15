@@ -2,6 +2,7 @@
 // Only what the backend really knows is shown; there are no made-up columns for memory or CPU.
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Extra } from "../ui/Extra";
 import type { VmInfo, VmNetworkName, VmTemplate } from "./backend";
 import { PcIcon } from "./icons";
 import type { LabPC } from "./lab-pc-screen";
@@ -85,7 +86,9 @@ export function HyperVManager({ pc, windowID }: { pc: LabPC; windowID: number })
       </nav>
 
       <section className="hv-center" aria-label={`Virtuální počítače na ${host}`}>
-        <h3 className="hv-pane-title">Virtuální počítače</h3>
+        <h3 className="hv-pane-title">
+          Virtuální počítače <Extra />
+        </h3>
         <div className="hv-table" role="grid" tabIndex={0} aria-label="Virtuální počítače" aria-activedescendant={selected ? `vm-${windowID}-${selected.id}` : undefined} onKeyDown={onTableKey}>
           <div className="hv-row head" role="row">
             <span role="columnheader">Název</span>

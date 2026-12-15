@@ -4,7 +4,7 @@
 
 import { BoxGeometry, Group, Mesh, type Object3D } from "three";
 import type { Bag } from "./bag";
-import { fixtures, onFixture, type Fixture } from "./fixtures";
+import { fixtures, onFixture, tvFixture, type Fixture } from "./fixtures";
 import { Kit } from "./kit";
 import {
   classroom,
@@ -15,8 +15,10 @@ import {
   electroDoor,
   rackRoomCorridorDoor,
   rackRoomWindow,
+  roomCamera,
   roomSize,
   switches,
+  tv,
   windowParts,
   windowX,
   type DoorState,
@@ -26,8 +28,8 @@ import type { Materials } from "./materials";
 import type { RoomLight } from "./room-light";
 import { lever, leverY, rosettes, windowSash } from "./shell";
 
-/** How long the movements take, in seconds. */
-export const fixtureSeconds = { light: 0.3, door: 0.6, window: 0.8, locked: 0.4 };
+/** How long the movements take, in seconds (nothing moves on the TV). */
+export const fixtureSeconds = { light: 0.3, door: 0.6, window: 0.8, locked: 0.4, tv: 0, camera: 0.9 };
 const windowTilt = (8 * Math.PI) / 180;
 
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -57,6 +59,8 @@ export class FixturesLayer {
     this.locked("7.09-electro", electroDoor, [electroDoor.centerX, 0.022], 0, 1, electroDoor.width / 2 - 0.07);
     this.locked("7.09-corridor", rackRoomCorridorDoor, [roomSize.length - 0.018, rackRoomCorridorDoor.z], -Math.PI / 2, -1, 0.37);
     this.locked("7.07-corridor", classroomCorridorDoor, [classroom.maxX - 0.012, classroomCorridorDoor.z], -Math.PI / 2, -1, 0.36);
+    this.hit(parent, tvFixture, [tv.w, tv.h, 0.16], [tv.x, tv.y, classroom.minZ + 0.08]); // the picture is in monitors.ts
+    this.camera();
     for (const mover of this.movers) mover.apply(mover.value);
     this.unsubscribe = onFixture((kind, id) => {
       if (kind === "locked") this.movers.find((mover) => mover.fixture.id === id)!.value = 1;
@@ -173,6 +177,22 @@ export class FixturesLayer {
     this.mover(fixture, (value) => {
       handle.rotation.x = -during(value, 0, 0.45) * Math.PI;
       group.rotation.z = -during(value, 0.35, 1) * windowTilt;
+    });
+  }
+
+  /** The camera in the corner: a body with a lens on a joint, watching the room or turned to the window wall. */
+  private camera(): void {
+    const { x, y, z } = roomCamera;
+    const { group } = this.part(this.parent, [x, y, z], 0, (kit) => {
+      kit.round(this.m.satin, 0xe9e9e6, 0.06, 0.055, 0.12, 0.015, 0, 0, 0.035);
+      kit.bar(this.m.satin, 0x15161a, [0, 0, 0.09], [0, 0, 0.102], 0.021, 16);
+    });
+    const fixture: Fixture = { kind: "camera", id: "7.07" };
+    this.hit(this.parent, fixture, [0.24, 0.22, 0.24], [x, y, z + 0.02]);
+    this.mover(fixture, (value) => {
+      const turned = ease(value);
+      group.rotation.y = 0.55 - turned * 2.3;
+      group.rotation.x = 0.4 * (1 - turned);
     });
   }
 

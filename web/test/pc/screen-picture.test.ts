@@ -77,26 +77,54 @@ describe("picture of a PC screen", () => {
 });
 
 describe("monitors in the room", () => {
-  const chunk = { usedPCs, ScreenPicture };
+  const chunk = { usedPCs, labPCScreen, ScreenPicture };
+  type Picture = Mesh<never, MeshBasicMaterial>;
 
   test("only used PCs are lit; a removed one goes dark and its texture is freed", () => {
     const { store, id, screen } = setup();
     const scene = new Scene();
     const room = { scene, pictures: new Map(store.project.devices.map((d) => [d.id, new Matrix4()])) } as unknown as RoomScene;
     const layer = new MonitorLayer(room, store, 1);
-    expect(layer.refresh(chunk)).toBe(false);
-    expect(scene.children).toHaveLength(0);
+    const lit = () => scene.children.filter((mesh) => mesh.visible) as Picture[]; // the TV is off
+    expect(layer.refresh(chunk, false)).toBe(false);
+    expect(lit()).toHaveLength(0);
     screen("PC11");
     screen("PC12");
-    expect(layer.refresh(chunk)).toBe(true);
-    expect(layer.refresh(chunk)).toBe(false);
-    expect(scene.children).toHaveLength(2);
+    expect(layer.refresh(chunk, false)).toBe(true);
+    expect(layer.refresh(chunk, false)).toBe(false);
+    expect(lit()).toHaveLength(2);
     const freed = vi.fn();
-    (scene.children[0] as Mesh<never, MeshBasicMaterial>).material.map!.addEventListener("dispose", freed);
+    lit()[0].material.map!.addEventListener("dispose", freed);
     store.removeDevices([id("PC11")]);
-    expect(layer.refresh(chunk)).toBe(true);
-    expect(scene.children).toHaveLength(1);
+    expect(layer.refresh(chunk, false)).toBe(true);
+    expect(lit()).toHaveLength(1);
     expect(freed).toHaveBeenCalledOnce();
+    layer.dispose();
+    expect(scene.children).toHaveLength(0);
+  });
+
+  test("the TV shows the very picture of the teacher's monitor, turns that PC on, and is blue without it", () => {
+    const { store, id } = setup();
+    const scene = new Scene();
+    const room = { scene, pictures: new Map(store.project.devices.map((d) => [d.id, new Matrix4()])) } as unknown as RoomScene;
+    const layer = new MonitorLayer(room, store, 1);
+    const [tv] = scene.children as Picture[];
+    expect(layer.refresh(chunk, false)).toBe(false);
+    expect(tv.visible).toBe(false);
+    expect(layer.refresh(chunk, true)).toBe(true);
+    expect(layer.isLit(id("PC-UCITEL"))).toBe(true);
+    const monitor = scene.children[1] as Picture;
+    expect(tv.visible).toBe(true);
+    expect(tv.material.map).not.toBeNull();
+    expect(tv.material.map).toBe(monitor.material.map);
+    expect(layer.refresh(chunk, true)).toBe(false);
+    expect(layer.refresh(chunk, false)).toBe(true);
+    expect(tv.visible).toBe(false);
+    expect(layer.isLit(id("PC-UCITEL"))).toBe(true);
+    store.removeDevices([id("PC-UCITEL")]);
+    layer.refresh(chunk, true);
+    expect(tv.visible).toBe(true);
+    expect(tv.material.map).toBeNull();
     layer.dispose();
     expect(scene.children).toHaveLength(0);
   });

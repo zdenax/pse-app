@@ -262,7 +262,7 @@ function shadowCanvas(): HTMLCanvasElement {
   });
 }
 
-/** Matt black glass: the bright room in it is only a soft lighter patch at the top and at one side (photo 91). */
+/** Matt black glass: the bright room in it is only a soft lighter patch at the top and at one side. */
 function monitorOffCanvas(): HTMLCanvasElement {
   return paint(256, 144, (ctx, w, h) => {
     ctx.fillStyle = "#0c0d0f";

@@ -3,6 +3,7 @@
 // for a port somewhere else (the PC at the desk, or the back of a panel in a cabinet), because that is
 // where it is wired. A patch cord on it is therefore an ordinary `Link` between the two targets.
 
+import { backbonePanelLabels, consolePanelPorts } from "./lab-707";
 import { labPCID } from "./lab-pc";
 import type { Device, Link, PortRef, Project } from "./model";
 import { linkAt, panelSides } from "./project";
@@ -52,9 +53,6 @@ export function outletTarget(project: Project, outlet: string): OutletTarget | n
 }
 
 // MARK: Consoles of the switches
-
-/** Ports of the main panel with the console of SW1, SW2 and SW3 at the back. */
-export const consolePanelPorts = [24, 23, 22];
 
 /** The hidden cable behind a rack between a console and the back of a panel (the back ports of outlets end at the desks). */
 export function isFixedConsoleLink(project: Project, link: Link): boolean {
@@ -114,7 +112,7 @@ export function panelLabels(project: Project, panel: Device): (string | null)[] 
       return name.startsWith(`${rack.id}-`) ? name.slice(rack.id.length + 1) : name;
     }
     if (own.length > 0 && !linkAt(project, { deviceID: panel.id, portID: front[i].id })) return null;
-    return main && i < 4 ? `IDF7.${i + 1}` : ""; // ESTIMATE: the backbone labels were not readable
+    return (main && backbonePanelLabels[i]) || "";
   });
 }
 
