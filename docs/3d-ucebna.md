@@ -290,6 +290,8 @@ a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `W
 | `rack-mesh.ts` | Skříně, štítky, list „port – zásuvka“ na boku (z `outletMap`), box zařízení s texturou čela | ne |
 | `rack-room-mesh.ts` | Místnost 7.09 | ne |
 | `classroom-mesh.ts` | Učebna 7.07: místnost (`buildClassroom`) a nábytek s PC a panelem na stole (`buildFurniture`) | ne |
+| `monitors.ts` | `MonitorLayer`: obraz na monitorech použitých počítačů (viz `3d-obrazovka-pc.md`) | ano |
+| `sound.ts` | `RoomSound`: zvuky místnosti (viz Zvuky) | ano |
 | `scene.ts` | `RoomScene`: složí místnosti, zařízení, světla, obrysy hover/výběr, `pick` | ne |
 | `Room3DHost.tsx` | React obal: renderer, kamera, chůze (pointer lock), `OrbitControls`, tooltip, úklid. `default export` pro `React.lazy` | ne |
 
@@ -360,7 +362,7 @@ nemají (jsou na panelu na stole); `floorBoxes` v datech je teď prostě „skup
 
 - Výška skříní 22 U, hloubka zařízení (0,4 m), co přesně visí na tyčích a leží na skříních.
 - Dolní polovina skříní je prázdná, protože v projektu tam nic není (ve skutečnosti je plná).
-- Kabely na tyčích, na stolech a u PC, věci na skříních, PC periferie a obraz monitorů jsou dekorace, ne data projektu.
+- Kabely na tyčích, na stolech a u PC, věci na skříních, PC periferie a televize jsou dekorace, ne data projektu.
 - Dveře z 7.07 do chodby jsou na snímcích otevřené, tady zavřené (za nimi není kam jít).
 
 ### Chůze a rozhled
@@ -399,6 +401,7 @@ Vše, co hráč ve 3D udělá, je obyčejná úprava projektu přes store (`setR
 | pravé tlačítko | zrušit rozdělaný kabel, nebo odložit zařízení z ruky do skladu |
 | E | vybrat zařízení (inspektor) |
 | kolečko, štípnutí na touchpadu | přiblížení při chůzi (až asi 6×) k zaměřovači, s volnou myší ke kurzoru; zpět kolečkem dolů |
+| M | zapnout / vypnout zvuky |
 | O | chůze / rozhled, interakce funguje v obou (v rozhledu míří kurzor) |
 | Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z | zpět / znovu |
 
@@ -460,6 +463,31 @@ Rozdělaný kabel je `store.pendingPort`, tedy stejný jako ve 2D. LED svítí z
 hráče a ne při omezeném pohybu nastaveném v systému). Je to vzhled, ne skutečné rámce. Nefunkční spojení LED nemá, port
 blokovaný STP svítí oranžově bez blikání; patch panel LED nemá.
 Barva kabelu: řada podle typu, odstín podle id linku.
+
+## Zvuky
+
+Vše vyrábí `sound.ts` přes Web Audio za běhu, žádné soubory ani knihovny. `AudioContext` vznikne až při první klávese nebo
+kliknutí (dřív to prohlížeč nedovolí), na skryté kartě a po vypnutí se uspí, se zavřením 3D pohledu se zruší.
+Výchozí stav je zapnuto, potichu; vypíná se tlačítkem „Zvuky“ vpravo nahoře nebo M a pamatuje se v `localStorage`
+(`netsketch.room3d.sound`).
+
+- **Hučení skříní:** šum a pět tónů, hlasitost podle vzdálenosti ke skříním, ve kterých něco je (`humAt`). Do učebny jde jen
+  dveřmi, proto je tam tišší a dutější.
+- **Efekty:** `soundOfChange` porovná projekt před úpravou a po ní: jeden kabel navíc = cvaknutí, jeden pryč = tišší
+  cvaknutí, jedno zařízení do skříně nebo ven = kov po kovu. Platí i pro zpět a znovu; větší změny (otevření souboru) mlčí.
+  Kroky se počítají z ušlých metrů. U obrazovky PC zůstane jen ztlumené hučení.
+- **Nový efekt:** řádek v tabulce `effects` (kousky šumu a tónů) a jeho jméno v `SoundName`.
+
+```ts
+const sound = new RoomSound({ on });      // wake() v obsluze klávesy nebo kliknutí, dispose() na konci
+sound.play(name);                         // plug, unplug, slide-in, slide-out, step, switch, door-open, door-close, locked, window
+sound.setMuffled(closed);                 // dveře mezi místnostmi jsou zavřené: v učebně hučí jen dutě
+```
+
+`switch`, `door-*`, `locked` a `window` zatím nikdo nevolá, čekají na vypínače, dveře a okna.
+
+Naměřeno v `OfflineAudioContext` (dBFS): hučení u skříně −41 RMS, v učebně −53 až −62, špičky efektů −19 až −40, nejhorší
+souběh −20. Nic se neořezává a smyčka šumu nemá slyšitelný šev.
 
 ## Zapojení učebny
 

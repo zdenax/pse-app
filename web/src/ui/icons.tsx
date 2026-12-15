@@ -29,7 +29,9 @@ export type IconName =
   | "chevronDown"
   | "close"
   | "file"
-  | "packet";
+  | "packet"
+  | "sound"
+  | "soundOff";
 
 const paths: Record<IconName, ReactNode> = {
   sidebarLeft: (
@@ -130,6 +132,8 @@ const paths: Record<IconName, ReactNode> = {
   chevronRight: <path d="M8 5l5 5-5 5" strokeWidth="2" />,
   chevronDown: <path d="M5 8l5 5 5-5" strokeWidth="2" />,
   close: <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />,
+  sound: <path d="M3 8v4h3l4 3.5v-11L6 8zM13 7.5a3.6 3.6 0 0 1 0 5M15 5a7 7 0 0 1 0 10" />,
+  soundOff: <path d="M3 8v4h3l4 3.5v-11L6 8zM13 8l4 4M17 8l-4 4" />,
   packet: (
     <>
       <rect x="2.5" y="5" width="15" height="10" rx="1.8" />

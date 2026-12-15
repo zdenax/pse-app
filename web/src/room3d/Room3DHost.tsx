@@ -11,6 +11,7 @@ import { deskPanelPorts, panelLabels } from "../core/desk-panel";
 import type { PortRef, Project } from "../core/model";
 import { linkAt, linksOfDevice } from "../core/project";
 import type { ProjectStoreAPI } from "../core/store-api";
+import { browserSettings } from "../ui/app-model";
 import { useApp } from "../ui/store-context";
 import { rackAim, type Vec } from "./cable-path";
 import { CablesLayer } from "./cables-mesh";
@@ -24,6 +25,7 @@ import type { DeviceMeshInfo } from "./rack-mesh";
 import { ledStepMs } from "./led";
 import { RoomHud, type HudState } from "./RoomHud";
 import { RoomScene } from "./scene";
+import { RoomSound, soundOfChange } from "./sound";
 import { PortPicker, Storage, type PortListing, type StoragePick } from "./Storage";
 import { anyWalkKey, blocked, noKeys, walkKeyOf, walkStep, zoomFov, type WalkKeys } from "./walk";
 
@@ -53,11 +55,14 @@ const PcScreen = lazy(() => import("../pc/PcScreen").then((chunk) => (pcScreens 
 let pcScreens: PcScreens | null = null;
 /** How often a monitor may change, in milliseconds. */
 const monitorStepMs = 250;
+/** Key of the "Zvuky" button in the settings. */
+const soundKey = "netsketch.room3d.sound";
 const isLabPC = (device: { templateID: string }) => device.templateID === "hyperv-host" || device.templateID === "lab-pc";
 
 /** What the React part calls in the running 3D view. */
 interface Controls3D {
   toggleMode(): void;
+  toggleSound(): void;
   action(id: ActionID): void;
   pickPort(ref: PortRef): void;
   unplug(ref: PortRef): void;
@@ -73,7 +78,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<Controls3D | null>(null);
-  const [hud, setHud] = useState<HudState>({ walking: true, locked: false, hands: "", hints: [], toast: null });
+  const [hud, setHud] = useState<HudState>({ walking: true, locked: false, sound: true, hands: "", hints: [], toast: null });
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const liveRef = useRef(noPorts);
 
@@ -96,6 +101,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const heldLayer = new HeldLayer(anisotropy);
     room.scene.add(heldLayer.ghost);
     const monitors = new MonitorLayer(room, store, anisotropy);
+    const sound = new RoomSound({ on: browserSettings.get(soundKey) !== "off" });
     const hands = new Interaction(store);
     const camera = new PerspectiveCamera(cameraFov, 1, 0.05, 30);
     camera.rotation.order = "YXZ";
@@ -136,6 +142,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     let last = 0;
     const draw = () => {
       if (mode === "walk") applyPose();
+      sound.moveTo(camera.position.x, camera.position.z);
       const ref = target?.kind === "port" || target?.kind === "deskPort" ? target.ref : null;
       cables.showStarted(store.project, store.activeCableType, hands.pending, ref, hand.toArray() as Vec);
       renderer.render(room.scene, camera);
@@ -158,7 +165,9 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const active = () => mode === "walk" && (locked() || anyWalkKey(keys));
     const tick = (now: number) => {
       loop = 0;
-      const p = walkStep(pose, keys, pose.yaw, (now - last) / 1000, obstacles);
+      const seconds = (now - last) / 1000;
+      const p = walkStep(pose, keys, pose.yaw, seconds, obstacles);
+      sound.walk(Math.hypot(p.x - pose.x, p.z - pose.z), seconds);
       pose.x = p.x;
       pose.z = p.z;
       last = now;
@@ -191,6 +200,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const next: HudState = {
         walking: mode === "walk",
         locked: locked(),
+        sound: sound.on,
         hands: held ? `V ruce: ${held.hostname}` : hands.pending ? `Kabel z: ${portName(project, hands.pending)}` : "",
         hints: [
           ...(project.room ? hintsFor(project, hands, actionTarget(), hasConsole) : []),
@@ -329,10 +339,12 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const openDialog = (next: Overlay) => {
       releaseMouse();
       dialogOpen = true;
+      sound.setSeated(next.kind === "pc");
       setOverlay(next);
     };
     const closeDialog = () => {
       dialogOpen = false;
+      sound.setSeated(false);
       setOverlay(null);
       refreshMonitors(true); // also what changed inside the windows, like a draft in a dialog
       container.focus({ preventScroll: true });
@@ -534,6 +546,10 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
         if (!event.repeat) setMode(mode === "walk" ? "orbit" : "walk");
         return;
       }
+      if (event.code === "KeyM") {
+        if (!event.repeat) toggleSound();
+        return;
+      }
       // Tab belongs to the page until the player is in the scene.
       if (action && (event.code !== "Tab" || onScene)) {
         event.preventDefault();
@@ -578,6 +594,18 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     window.addEventListener("blur", releaseKeys);
     document.addEventListener("pointerlockchange", onLockChange);
     document.addEventListener("pointerlockerror", onLockError);
+
+    // MARK: Sound (the browser allows it only after a gesture)
+    const toggleSound = () => {
+      sound.setOn(!sound.on);
+      browserSettings.set(soundKey, sound.on ? "on" : "off");
+      updateHud();
+    };
+    const wakeSound = () => sound.wake();
+    const onVisibility = () => sound.setHidden(document.hidden);
+    document.addEventListener("pointerdown", wakeSound, true);
+    document.addEventListener("keydown", wakeSound, true);
+    document.addEventListener("visibilitychange", onVisibility);
 
     // MARK: Mode: walk (default) / orbit
     function setMode(next: "walk" | "orbit") {
@@ -635,9 +663,13 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const changed = room.sync(project);
       if (changed) {
         obstacles = project.room ? walkObstacles(project.room) : wallBoxes;
+        const { room: lab } = project;
+        sound.setRacks(lab ? rackPlacements({ ...lab, racks: lab.racks.filter((rack) => rack.slots.length) }).map((p) => ({ x: p.centerX, z: p.frontZ })) : []);
         refreshMonitors();
       }
       if (project !== drawn) {
+        const heard = drawn && soundOfChange(drawn, project);
+        if (heard) sound.play(heard);
         drawn = project;
         liveRef.current = livePorts?.(project) ?? noPorts;
         cables.sync(project, liveRef.current, portStates?.(project) ?? noStates);
@@ -650,6 +682,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     };
     controlsRef.current = {
       toggleMode: () => setMode(mode === "walk" ? "orbit" : "walk"),
+      toggleSound,
       action: act,
       pickPort(ref) {
         say(hands.clickPort(ref));
@@ -690,11 +723,15 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       window.removeEventListener("blur", releaseKeys);
       document.removeEventListener("pointerlockchange", onLockChange);
       document.removeEventListener("pointerlockerror", onLockError);
+      document.removeEventListener("pointerdown", wakeSound, true);
+      document.removeEventListener("keydown", wakeSound, true);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(lockTimer);
       controls.dispose();
       cables.dispose();
       heldLayer.dispose();
       monitors.dispose();
+      sound.dispose();
       room.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -709,7 +746,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
   return (
     <div ref={containerRef} className="room3d-host" tabIndex={-1}>
       <div ref={tooltipRef} className="room3d-tooltip" role="tooltip" style={{ display: "none" }} />
-      <RoomHud state={hud} onAction={(id) => controls().action(id)} onMode={() => controls().toggleMode()} />
+      <RoomHud state={hud} onAction={(id) => controls().action(id)} onMode={() => controls().toggleMode()} onSound={() => controls().toggleSound()} />
       {/* Z closes a dialog like Esc, except while typing; the dialog keeps its keys from the page. */}
       <div
         onKeyDownCapture={(event) => {
