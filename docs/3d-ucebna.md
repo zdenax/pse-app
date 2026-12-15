@@ -289,6 +289,9 @@ a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `W
 | `props.ts` | Nábytek a vybavení: monitor, židle, světla, chladicí panel, potrubí, svazky kabelů | ne |
 | `rack-mesh.ts` | Skříně, štítky, list „port – zásuvka“ na boku (z `outletMap`), box zařízení s texturou čela | ne |
 | `rack-room-mesh.ts` | Místnost 7.09 | ne |
+| `fixtures.ts` | Stav světel, dveří a oken, odmítnutí, texty, `onFixture` (viz Světla, dveře a okna) | ano |
+| `fixtures-mesh.ts` | Pohyblivé díly místnosti a jejich animace | zaměření a pohyb ano, vzhled ne |
+| `room-light.ts` | Ztlumení místnosti se zhasnutými světly (doplněk shaderů) | ne (WebGL) |
 | `classroom-mesh.ts` | Učebna 7.07: místnost (`buildClassroom`) a nábytek s PC a panelem na stole (`buildFurniture`) | ne |
 | `scene.ts` | `RoomScene`: složí místnosti, zařízení, světla, obrysy hover/výběr, `pick` | ne |
 | `Room3DHost.tsx` | React obal: renderer, kamera, chůze (pointer lock), `OrbitControls`, tooltip, úklid. `default export` pro `React.lazy` | ne |
@@ -336,8 +339,8 @@ Při unmountu `Room3DHost` zruší rAF, odhlásí store, `ResizeObserver` a poin
 
 ## Místnosti a chůze (fáze 2)
 
-Dvě místnosti: racková 7.09 a učebna 7.07, spojené otevřenými dveřmi. Ostatní dveře (chodba, elektrolab) jsou
-zavřené kulisy. Osy: x = 0 okna, x = 7,8 chodba, z roste na jih (7.09 je z 0–2,6, učebna 2,8–8,2), y nahoru.
+Dvě místnosti: racková 7.09 a učebna 7.07, spojené dveřmi, které jdou zavřít. Ostatní dveře (chodba, elektrolab) jsou
+zamčené, nic za nimi není. Osy: x = 0 okna, x = 7,8 chodba, z roste na jih (7.09 je z 0–2,6, učebna 2,8–8,2), y nahoru.
 
 ### Odkud jsou rozměry a kde se mění
 
@@ -361,12 +364,12 @@ nemají (jsou na panelu na stole); `floorBoxes` v datech je teď prostě „skup
 - Výška skříní 22 U, hloubka zařízení (0,4 m), co přesně visí na tyčích a leží na skříních.
 - Dolní polovina skříní je prázdná, protože v projektu tam nic není (ve skutečnosti je plná).
 - Kabely na tyčích, na stolech a u PC, věci na skříních, PC periferie a obraz monitorů jsou dekorace, ne data projektu.
-- Dveře z 7.07 do chodby jsou na snímcích otevřené, tady zavřené (za nimi není kam jít).
+- Dveře z 7.07 do chodby jsou na snímcích otevřené, tady zamčené (za nimi není kam jít).
 
 ### Chůze a rozhled
 
 Start v 7.07 u dveří do chodby, pohled k oknům. Klik zamkne myš (pointer lock), WASD/šipky chodí, Shift zrychlí,
-Esc pustí myš, E nebo klik vybere zařízení v zaměřovači (dosah 4 m), O přepíná rozhled (`OrbitControls`). Hráč je čtverec
+Esc pustí myš, E nebo klik vybere zařízení v zaměřovači nebo obslouží vypínač, dveře a okno (dosah 4 m), O přepíná rozhled (`OrbitControls`). Hráč je čtverec
 se stranou 0,5 m, kolize jsou obdélníky (`walkObstacles`): zdi, skříňky, šachta, křídlo dveří, stoly, katedra, umyvadlo.
 Židle nepřekáží. Rozhled drží kameru v jedné ze dvou místností (`clampOrbit`). Hover: tenký rámeček kolem čela a tooltip.
 
@@ -379,7 +382,7 @@ se od startu dojde ke každé skříni a každému místu (flood fill po 10 cm).
 plochy (žádná shadow mapa), plošné světlo a odlesky dává malý malovaný panorama obrázek v `scene.environment`.
 Drobné tvary slučuje `Kit`, box zařízení má 2 skupiny místo 6. Čela panelů všech stolů jsou pod sebou v jednom obrázku
 (jedno volání kreslení). Naměřeno `renderer.info.render.calls` z pohledů referenčních fotek: 36–126 podle pohledu
-(před přestavbou stolů 36–128), do 290 tisíc trojúhelníků (dřív 220 tisíc; přibyly zásuvkové lišty, husí krky, kabely u PC). Kreslí se jen při změně nebo chůzi.
+(před přestavbou stolů 36–128; pohyblivé díly místnosti přidávají 7–15, ve tmě svit LED jedno), do 290 tisíc trojúhelníků (dřív 220 tisíc; přibyly zásuvkové lišty, husí krky, kabely u PC). Kreslí se jen při změně nebo chůzi.
 
 ## Interakce (fáze 3 a 4)
 
@@ -390,14 +393,14 @@ Vše, co hráč ve 3D udělá, je obyčejná úprava projektu přes store (`setR
 
 | Klávesa | Co dělá |
 |---|---|
-| klik | podle toho, na co hráč míří: port = začít / dokončit kabel, počítač nebo panel stolu mimo port = seznam portů (zvětšený), skříň se zařízením v ruce = vložit, jinak vybrat |
+| klik | podle toho, na co hráč míří: port = začít / dokončit kabel, počítač nebo panel stolu mimo port = seznam portů (zvětšený), vypínač, dveře nebo okno = obsloužit, skříň se zařízením v ruce = vložit, jinak vybrat |
 | F | vzít zařízení / vložit ho do skříně nebo odložit na ni |
 | X | odpojit kabel z portu nebo zásuvky; se zařízením v ruce ho odloží do skladu |
 | C | konzole zaměřeného zařízení; u počítače jeho obrazovka (viz `3d-obrazovka-pc.md`) |
 | Tab nebo I | sklad (Tab jen když je hráč ve scéně, jinak patří stránce) |
 | Z (nebo Esc) | o krok zpět, jeden stisk = jeden krok: zavřít sklad nebo seznam portů, jinak zrušit rozdělaný kabel, jinak pustit myš; zařízení v ruce zůstane |
 | pravé tlačítko | zrušit rozdělaný kabel, nebo odložit zařízení z ruky do skladu |
-| E | vybrat zařízení (inspektor) |
+| E | vybrat zařízení (inspektor); u vypínače, dveří a okna totéž co klik |
 | kolečko, štípnutí na touchpadu | přiblížení při chůzi (až asi 6×) k zaměřovači, s volnou myší ke kurzoru; zpět kolečkem dolů |
 | O | chůze / rozhled, interakce funguje v obou (v rozhledu míří kurzor) |
 | Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z | zpět / znovu |
@@ -460,6 +463,47 @@ Rozdělaný kabel je `store.pendingPort`, tedy stejný jako ve 2D. LED svítí z
 hráče a ne při omezeném pohybu nastaveném v systému). Je to vzhled, ne skutečné rámce. Nefunkční spojení LED nemá, port
 blokovaný STP svítí oranžově bez blikání; patch panel LED nemá.
 Barva kabelu: řada podle typu, odstín podle id linku.
+
+## Světla, dveře a okna
+
+Míří se na ně stejně jako na zařízení (dosah 4 m, v rozhledu kurzorem), nejbližší věc vyhrává, takže portům nic nezakrývají.
+Je to jen stav obrazovky: neukládá se, nedělá krok zpět, přežije přepnutí do 2D a zpět, obnovení stránky ho vynuluje.
+S rozdělaným kabelem i se zařízením v ruce fungují taky a kabel ani zařízení se tím neztratí.
+
+| Co | Jak |
+|---|---|
+| Světla 7.07 | vypínač vedle dveří do 7.09 a druhý vedle proskleného dílu dveří na chodbu (fotky 84, 86) |
+| Světla 7.09 | vypínač vedle dveří na chodbu a druhý mezi skříňkami a dveřmi do 7.07 (fotky 06, 81) |
+| Dveře 7.07–7.09 | klik na křídlo, 0,6 s. Zavřené jsou zeď pro chůzi i míření. Neprojdou hráčem: „Stojíte ve dveřích.“, při otevírání „Dveře se otevírají k vám, ustupte.“ |
+| Okna | v každém ze tří se vyklápí úzké křídlo (8°, dole na pantech, klička nahoru); široká část je na fotkách pevná |
+| Dveře na chodbu a do elektrolabu | klička cukne, „Zamčeno.“ |
+
+- **Kabel ve dveřích** nevadí: leží na podlaze a projde mezerou 14 mm pod křídlem (`doorLeaf.gap`, hlídá test). Tou mezerou je
+  vidět i proužek světla z druhé místnosti.
+- **Kolize:** `doorBoxes` v `layout.ts`. Během pohybu blokuje celý prostor, kterým křídlo projde. Protože se pohyb bez volného
+  prostoru nespustí, hráč v něm nikdy neuvázne.
+- **Zhasnutí** (`room-light.ts`): scéna má jedna společná světla, jejich výsledek se v shaderu násobí podle toho, do které místnosti
+  plocha patří (souřadnice z a normála) a co na ni dopadá z oken, z chodby a otevřenými dveřmi. Mění se jen jedna uniforma,
+  takže přepnutí nic nekompiluje a nepřibývá žádné světlo; s rozsvícenými světly se násobí jedničkou, obraz je stejný jako dřív.
+  Skutečné světlo (PointLight, SpotLight) na každou lampu by stálo výkon v každém pixelu a zeď by ho nezastavila.
+- **Co svítí dál:** `emissive` (monitory), `MeshBasicMaterial` (LED portů, výhled) a díly Kitu s `selfLit` (červené vypínače lišt).
+  Kolem LED je ve tmě slabý svit. Nový `MeshStandardMaterial` ve scéně se ztlumí sám (`RoomLight.addAll` po každém přestavění),
+  materiál přidaný později je třeba předat `room.lamps.add`.
+- **Nový pohyblivý díl:** metoda ve `FixturesLayer` (tvar, neviditelný kvádr pro míření, `apply(0…1)`), texty ve `fixtureText`.
+
+Události pro další moduly (zvuky), posílají se na začátku pohybu:
+
+```ts
+import { onFixture } from "./fixtures";
+const stop = onFixture((kind, id, on) => {});   // vrací odhlášení
+// "light"  "7.07" | "7.09"                                     on = svítí
+// "door"   "7.07-7.09"                                         on = otevřené
+// "window" "7.09" | "7.07-1" (severní) | "7.07-2"              on = vyklopené
+// "locked" "7.07-corridor" | "7.09-corridor" | "7.09-electro"  on = vždy false
+// délky pohybů v sekundách: fixtureSeconds ve fixtures-mesh.ts
+```
+
+Odmítnuté zavření dveří událost neposílá.
 
 ## Zapojení učebny
 
