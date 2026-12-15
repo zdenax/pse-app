@@ -14,7 +14,7 @@ export interface HudState {
   toast: { text: string; bad: boolean } | null;
 }
 
-const walkHelp = "Klikněte do učebny a choďte: WASD nebo šipky, Shift rychleji, Z pustí myš, O rozhled.";
+const walkHelp = "Klikněte do učebny a choďte: WASD nebo šipky, Shift rychleji, kolečko přiblíží, Z pustí myš, O rozhled.";
 const orbitHelp = "Rozhled: myš otáčí, kolečko přibližuje, pravé tlačítko posouvá, O chůze.";
 
 export function RoomHud({ state, onAction, onMode }: { state: HudState; onAction: (id: ActionID) => void; onMode: () => void }) {

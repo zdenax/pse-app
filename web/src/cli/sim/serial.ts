@@ -19,7 +19,7 @@ export type SerialPeer =
   /** The path ends in a serial port of another PC. */
   | { kind: "com"; at: PortRef; message: string };
 
-/** What the port `ref` (COM1 or COM2 of a PC) is connected to. */
+/** What the port `ref` (COM1...COM3 of a PC) is connected to. */
 export function serialPeer(project: Project, ref: PortRef): SerialPeer {
   const from = resolveRef(project, ref)?.port.name ?? "portu";
   const path = followCable(ref, panelPartners(project), cablesByPort(project));

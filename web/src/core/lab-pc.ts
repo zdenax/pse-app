@@ -1,4 +1,4 @@
-// The PC of the classroom: an end device with two serial ports, two network cards and Hyper-V. Each
+// The PC of the classroom: an end device with three serial ports, two network cards and Hyper-V. Each
 // card has its own external virtual switch; a virtual machine is an ordinary device whose network card
 // is linked to a port of one of them. The tag of the machine is the VLAN text of that port ("access 2011").
 
@@ -21,9 +21,9 @@ export const labPC: CatalogTemplate = makeTemplate({
   model: "Počítač v učebně (Windows, Hyper-V)",
   category: "server",
   verified: false,
-  note: "COM1, COM2, LAN1 a LAN2 vedou na panel na stole. LAN1 = karta Internet, LAN2 = karta do racku; každá má svůj virtuální přepínač, do kterého se připojují virtuální počítače.",
+  note: "COM1 až COM3 a LAN2 (na panelu „Rack“) vedou na panel na stole. LAN1 = karta Internet, LAN2 = karta do racku; každá má svůj virtuální přepínač, do kterého se připojují virtuální počítače.",
   portGroups: [
-    { names: ["COM1", "COM2"], speed: "", connector: "console", label: "Sériové porty" },
+    { names: ["COM1", "COM2", "COM3"], speed: "", connector: "console", label: "Sériové porty" },
     { names: ["LAN1", "LAN2"], speed: "1G", connector: "RJ45", label: "Síťové karty" },
     { prefix: "vSwitch Internet ", rangeStart: 1, rangeEnd: virtualPorts, speed: "1G", connector: "RJ45", label: "Virtuální" },
     { prefix: "vSwitch Rack ", rangeStart: 1, rangeEnd: virtualPorts, speed: "1G", connector: "RJ45", label: "Virtuální" },

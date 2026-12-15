@@ -23,7 +23,7 @@ import type { DeviceMeshInfo } from "./rack-mesh";
 import { RoomHud, type HudState } from "./RoomHud";
 import { RoomScene } from "./scene";
 import { PortPicker, Storage, type PortListing, type StoragePick } from "./Storage";
-import { anyWalkKey, blocked, noKeys, walkKeyOf, walkStep, type WalkKeys } from "./walk";
+import { anyWalkKey, blocked, noKeys, walkKeyOf, walkStep, zoomFov, type WalkKeys } from "./walk";
 
 /** How far the aim (crosshair or pointer) reaches in walk mode, in metres. */
 const reach = 4;
@@ -117,6 +117,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     let toast: HudState["toast"] = null;
     let toastTimer = 0;
 
+    const forward = new Vector3();
     const applyPose = () => {
       camera.position.set(pose.x, eyeHeight, pose.z);
       camera.rotation.set(pose.pitch, pose.yaw, 0);
@@ -285,7 +286,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     };
     /** Crosshair aim while the mouse is locked. */
     const hoverCenter = () => show(aim(0, 0), container.clientWidth / 2 + 16, container.clientHeight / 2 + 16);
-    const aimPointer = (event: PointerEvent) => {
+    const aimPointer = (event: MouseEvent) => {
       const rect = el.getBoundingClientRect();
       const next = aim(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
       show(next, event.clientX - rect.left + 14, event.clientY - rect.top + 14);
@@ -452,14 +453,50 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const onMenu = (event: Event) => event.preventDefault();
     const onLook = (event: MouseEvent) => {
       if (!locked() || mode !== "walk") return;
-      pose.yaw -= event.movementX * lookSpeed;
-      pose.pitch = clamp(pose.pitch - event.movementY * lookSpeed, -1.45, 1.45);
+      const speed = lookSpeed * (camera.fov / cameraFov); // zoomed in, the same move turns less
+      pose.yaw -= event.movementX * speed;
+      pose.pitch = clamp(pose.pitch - event.movementY * speed, -1.45, 1.45);
+    };
+    const setFov = (fov: number) => {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    };
+    /** Zoom of the walk (the orbit view has its own): towards the crosshair, with a free mouse towards the cursor. */
+    const onWheel = (event: WheelEvent) => {
+      if (mode !== "walk") return;
+      event.preventDefault(); // no zoom of the whole page by a pinch
+      const fov = zoomFov(camera.fov, cameraFov, event);
+      if (fov === camera.fov) return;
+      if (locked()) setFov(fov);
+      else {
+        // Turn the head so that the spot under the cursor stays there.
+        const rect = el.getBoundingClientRect();
+        const x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        const y = 1 - ((event.clientY - rect.top) / rect.height) * 2;
+        const angles = () => {
+          applyPose();
+          camera.updateMatrixWorld();
+          const d = forward.set(x, y, 0.5).unproject(camera).sub(camera.position).normalize();
+          return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.asin(d.y) };
+        };
+        const before = angles();
+        setFov(fov);
+        const after = angles();
+        pose.yaw += before.yaw - after.yaw;
+        pose.pitch = clamp(pose.pitch + before.pitch - after.pitch, -1.45, 1.45);
+      }
+      applyPose();
+      camera.updateMatrixWorld();
+      if (locked()) hoverCenter();
+      else aimPointer(event);
+      requestRender();
     };
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerleave", onLeave);
     el.addEventListener("pointerdown", onDown);
     el.addEventListener("pointerup", onUp);
     el.addEventListener("contextmenu", onMenu);
+    el.addEventListener("wheel", onWheel, { passive: false });
     document.addEventListener("mousemove", onLook);
 
     // MARK: Keys and lock
@@ -522,12 +559,12 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     document.addEventListener("pointerlockerror", onLockError);
 
     // MARK: Mode: walk (default) / orbit
-    const forward = new Vector3();
     function setMode(next: "walk" | "orbit") {
       if (next === mode) return;
       releasing = locked();
       if (releasing) document.exitPointerLock();
       releaseKeys();
+      setFov(cameraFov);
       if (next === "orbit") {
         mode = "orbit";
         camera.getWorldDirection(forward);
@@ -620,6 +657,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointerup", onUp);
       el.removeEventListener("contextmenu", onMenu);
+      el.removeEventListener("wheel", onWheel);
       document.removeEventListener("mousemove", onLook);
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("keyup", onKeyUp);

@@ -137,7 +137,7 @@ export function unitHeight(d: { templateID: string; category: DeviceCategory }):
 | switch pro VM | `hp-procurve-2524` (24 + 2 mini-GBIC + Console) | 27 |
 | Switch 1–3 | `cisco-catalyst-2960-24` (24 Fa + 2 Gi + Console) | 27 |
 | Cisco 2811 ×3 | `cisco-2811` (2 Fa, HWIC/NME jen prázdné pozice, Console, Aux) | 4 |
-| PC na stole | `lab-pc` (web-only, `core/lab-pc.ts`: COM1, COM2, LAN1, LAN2 + virtuální přepínače, kategorie `server`) | 4 + 16 vnitřních |
+| PC na stole | `lab-pc` (web-only, `core/lab-pc.ts`: COM1–COM3, LAN1, LAN2 + virtuální přepínače, kategorie `server`) | 5 + 16 vnitřních |
 
 V `devices.json` není panel `-2s` a PC `lab-pc`. Routery jsou v 70.5 a 70.6 `cisco-isr-4321`. Na 6 skříní: 7 panelů,
 6 switchů VM, 18× 2960, 12× 2811, 6× ISR 4321 a 13 PC = 62 zařízení.
@@ -243,7 +243,7 @@ Bez nové závislosti; 3D scéna a přepínač až ve fázi 1b.
 
 Zásuvka není zařízení. Kabel PC → zásuvka se v projektu uloží jako `Link` PC (LAN2) → ZADNÍ port
 panelu `B_N`, kde N = `OutletMapping.panelPort` zásuvky (zásuvka je jen 3D „zkratka“ k tomuto portu).
-Na panelu na stole vypadá stejný kabel jako propoj LAN2 → 101, viz Zapojení učebny.
+Na panelu na stole vypadá stejný kabel jako propoj Rack → 101, viz Zapojení učebny.
 Patch kabel = `Link` přední port `F_N` → switch. `collapsePatchPanels` pak z dvojice udělá jeden
 link PC – switch. Řetěz přes víc panelů funguje; nekompletní dvojice = žádný link; stav linku:
 konec u PC z prvního kabelu, konec u switche z posledního; typ kabelu, poznámka, zpoždění a ztráta z prvního.
@@ -398,6 +398,7 @@ Vše, co hráč ve 3D udělá, je obyčejná úprava projektu přes store (`setR
 | Z (nebo Esc) | o krok zpět, jeden stisk = jeden krok: zavřít sklad nebo seznam portů, jinak zrušit rozdělaný kabel, jinak pustit myš; zařízení v ruce zůstane |
 | pravé tlačítko | zrušit rozdělaný kabel, nebo odložit zařízení z ruky do skladu |
 | E | vybrat zařízení (inspektor) |
+| kolečko, štípnutí na touchpadu | přiblížení při chůzi (až asi 6×) k zaměřovači, s volnou myší ke kurzoru; zpět kolečkem dolů |
 | O | chůze / rozhled, interakce funguje v obou (v rozhledu míří kurzor) |
 | Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z | zpět / znovu |
 
@@ -437,7 +438,7 @@ který není druhým panelem (`panelDeviceID`); panel, který už vzadu
 kabely má, si roli nechá, i když se nad něj vloží další. Bez panelu zásuvka nikam nevede. Cesta PC → zásuvka →
 `F_N` → switch je v simulaci jeden link (`collapsePatchPanels`).
 
-Ve 3D se zadní port za zásuvkou i port PC (COM1, COM2, LAN1, LAN2) kreslí na portu panelu svého stolu (`deskPortOf`), ne u PC
+Ve 3D se zadní port za zásuvkou i port PC (COM1–COM3, LAN2) kreslí na portu panelu svého stolu (`deskPortOf`), ne u PC
 ani na podlaze. Kabel mezi dvěma porty jednoho panelu je krátká smyčka před ním (foto 92), jinak vede po desce mezi monitory
 a klávesnicemi k boční hraně a dolů. S kabelem v ruce z portu zásuvky řádek dole ukáže druhý konec pevného vedení
 („V racku: IDF70.1, port 17“), z předního portu panelu ve skříni naopak „Na stole: 70.101, stůl S6 (PK7)“ (`otherSide`).
@@ -477,13 +478,15 @@ Zdroj: štítky ve skutečné učebně (`netsketch-3d-plan/MISTNOSTI.md`, oddíl
   a 11–19 = základ + port, port 10 = základ, port 20 = základ + 10. Tedy v 70.1 je port 1 = VLAN 2011. Papíry visí na 70.1,
   70.5 a 70.6, u ostatních je vzorec **odhad**. Uloženo běžně v `Port.vlan` (`access 2011`, `trunk`) a `Device.vlans`, takže to
   simulace dodržuje a konzole switche ukáže i změní. Syntaxe té konzole je obecná (jako IOS), ne skutečné HP nebo Netgear.
-- **Panel na stole** není zařízení. Rozdělení 24 portů je **odhad**: 1–4 COM1, COM2, LAN1, LAN2 levého PC, 5–20 zásuvky,
-  21–24 totéž pro pravé PC. Katedra: 1–4 PC, 5–12 zásuvky. Ve 3D je to černá plechová krabice uprostřed severní hrany
-  stolu mezi monitory, porty ke studentům. Najetí na port ukáže popisek a co v něm je („70.101 → IDF70.1 port 17“,
-  „COM1 – PC11“), klik bere konec kabelu jako port ve skříni; cílem je `target` z `deskPanelPorts`. Port bez cíle řekne
-  proč (počítač z místa v projektu není, ve skříni není patch panel, nic tam vyvedené není). Klik na krabici mimo porty
-  otevře zvětšený seznam portů. Kolem: zásuvkové lišty (9 zásuvek typu E, červený vypínač na vnějším konci), bílý husí krk
-  se žlutými kabely do dvou průchodek v podlaze a vedle zavřený rámeček podlahové krabice (jen kulisa).
+- **Panel na stole** není zařízení. Rozdělení 24 portů podle fotek panelu PK4: 1–16 zásuvky, 17–20 Rack (LAN2), COM1, COM2,
+  COM3 jednoho PC, 21–24 totéž druhého (**odhad**: 17–20 je levé). LAN1 (Internet) na panelu není, vede do školní sítě
+  zvlášť. Popisek PC je páska nalepená na víku. Katedra (**odhad**): 1–8 zásuvky, 17–20 PC. Ve 3D je to černá plechová
+  krabice uprostřed severní hrany stolu mezi monitory, porty ke studentům. Najetí na port ukáže popisek a co v něm je
+  („70.101 → IDF70.1 port 17“, „COM1 – PC11“), klik bere konec kabelu jako port ve skříni; cílem je `target` z
+  `deskPanelPorts`. Port bez cíle řekne proč (počítač z místa v projektu není, ve skříni není patch panel, nic tam
+  vyvedené není). Klik na krabici mimo porty otevře zvětšený seznam portů. Kolem: zásuvkové lišty (9 zásuvek typu E,
+  červený vypínač na vnějším konci), bílý husí krk se žlutými kabely do dvou průchodek v podlaze a vedle zavřený
+  rámeček podlahové krabice (jen kulisa).
 - **Kabel oběma konci v jednom panelu** (101 → 24) store povoluje jen u průchozího panelu. Swift tento stav nezná a při
   otevření souboru takový kabel zahodí.
 

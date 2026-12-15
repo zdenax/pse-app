@@ -20,7 +20,7 @@ import {
   walkObstacles,
   type Aabb,
 } from "../../src/room3d/layout";
-import { blocked, maxStep, moveWithCollision, noKeys, walkDelta, walkKeyOf, walkSpeed, runSpeed, walkStep } from "../../src/room3d/walk";
+import { blocked, maxStep, moveWithCollision, noKeys, walkDelta, walkKeyOf, walkSpeed, runSpeed, walkStep, zoomFov } from "../../src/room3d/walk";
 import { layoutFace } from "../../src/room3d/device-face";
 
 const store = new ProjectStore(new Catalog());
@@ -237,4 +237,17 @@ describe("patch panel face", () => {
     const ports = layoutFace(pp).ports;
     expect(ports.map((p) => p.number)).toEqual(Array.from({ length: 24 }, (_, i) => String(i + 1)));
   });
+});
+
+test("zoom: the wheel narrows the view between its limits, whatever device sends it", () => {
+  const wheel = (deltaY: number, deltaMode = 0, ctrlKey = false) => ({ deltaY, deltaMode, ctrlKey });
+  const once = zoomFov(74.5, 74.5, wheel(-100));
+  expect(once).toBeLessThan(65);
+  expect(zoomFov(once, 74.5, wheel(100))).toBeCloseTo(74.5);
+  expect(zoomFov(74.5, 74.5, wheel(-3, 1))).toBeCloseTo(once, 0); // lines (Firefox)
+  expect(zoomFov(74.5, 74.5, wheel(-10, 0, true))).toBeLessThan(70); // pinch
+  expect(zoomFov(74.5, 74.5, wheel(500))).toBe(74.5);
+  let fov = 74.5;
+  for (let i = 0; i < 50; i++) fov = zoomFov(fov, 74.5, wheel(-5000));
+  expect(fov).toBe(14);
 });
