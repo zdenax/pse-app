@@ -20,6 +20,7 @@ import { cameraFov, clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes,
 import { deskName, deskPortLines, portLines, portName } from "./port-info";
 import { deskPanelFace, faceOf, portAtUV } from "./port-pick";
 import type { DeviceMeshInfo } from "./rack-mesh";
+import { ledStepMs } from "./led";
 import { RoomHud, type HudState } from "./RoomHud";
 import { RoomScene } from "./scene";
 import { PortPicker, Storage, type PortListing, type StoragePick } from "./Storage";
@@ -137,6 +138,11 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const requestRender = () => {
       if (!frame) frame = requestAnimationFrame(() => ((frame = 0), draw()));
     };
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const blinkTimer = window.setInterval(() => {
+      if (document.hidden || dialogOpen || still.matches) return;
+      if (cables.blink(performance.now() / 1000, camera)) requestRender();
+    }, ledStepMs);
     const active = () => mode === "walk" && (locked() || anyWalkKey(keys));
     const tick = (now: number) => {
       loop = 0;
@@ -647,6 +653,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(loop);
       cancelAnimationFrame(hoverFrame);
+      window.clearInterval(blinkTimer);
       window.clearTimeout(toastTimer);
       controlsRef.current = null;
       if (document.pointerLockElement === el) document.exitPointerLock();

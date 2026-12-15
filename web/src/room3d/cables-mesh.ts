@@ -2,6 +2,8 @@
 // Positions are read from the meshes of the devices and of the panels on the desks, so nothing here knows the layout.
 
 import {
+  type Camera,
+  Frustum,
   BoxGeometry,
   CatmullRomCurve3,
   Color,
@@ -21,6 +23,7 @@ import { deskPortOf } from "../core/desk-panel";
 import { findDevice } from "../core/project";
 import { Bag } from "./bag";
 import { cablePath, hashOf, livePath, roundCorners, type Anchor, type Vec } from "./cable-path";
+import { ledOn } from "./led";
 import { deskPlacements, rackPlacements } from "./layout";
 import { isBackPort } from "./port-info";
 import { deskPanelFace, faceOf, rectOnFace } from "./port-pick";
@@ -35,7 +38,9 @@ const cordColors: Record<CableType, number[]> = {
   fiber: [0xf2a13a, 0x2fc7c9],
 };
 const cordRadius = 0.0026;
-const lightColors = { up: new Color(0x35ff6a), blocked: new Color(0xffa02e) };
+const lightColors = { up: new Color(0x35ff6a), dark: new Color(0x0c3a1a), blocked: new Color(0xffa02e) };
+/** The lights blink only this close (metres): further away they are too small to see and would only cost drawing. */
+const blinkReach = 6;
 
 export function cordColor(type: CableType, id: string): number {
   const row = cordColors[type];
@@ -61,8 +66,10 @@ export class CablesLayer {
   private readonly plug = this.bag.add(new BoxGeometry(0.0105, 0.0075, 0.02));
   private readonly plugMaterial = this.bag.add(new MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.3 }));
   private readonly unit = this.bag.add(new PlaneGeometry(1, 1));
-  private readonly lightMaterial = this.bag.add(new MeshBasicMaterial({ color: 0xffffff }));
+  private readonly lightMaterial = this.bag.add(new MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
   private lights: InstancedMesh | null = null;
+  /** The lights of running links; both ends of a cable share the seed, they see the same traffic. */
+  private blinking: { index: number; seed: number; at: Vector3; on: boolean }[] = [];
   private readonly aimMarker = this.marker(0x39d5ff);
   private readonly pendingMarker = this.marker(0x35ff6a);
   private readonly started = new Mesh(new TubeGeometry(new CatmullRomCurve3([new Vector3(), new Vector3(0, 1, 0)]), 1), this.material(0xffffff));
@@ -129,15 +136,18 @@ export class CablesLayer {
     const seen = new Set<string>();
     const lit: Matrix4[] = [];
     const colors: Color[] = [];
+    this.blinking = [];
     for (const link of project.links) {
       const [a, b] = [this.spot(project, link.a), this.spot(project, link.b)];
       for (const [ref, s] of [[link.a, a], [link.b, b]] as const) {
         const key = `${ref.deviceID}|${ref.portID}`;
         if (!s?.visible || s.desk || !live.has(key)) continue; // the panel on a desk is passive
         // Upper edge of the port, so the connector does not cover it.
-        const p = new Vector3(-s.w * 0.3, s.h * 0.5 + 0.0012, 0.0015).applyQuaternion(s.quaternion).add(new Vector3(...s.pos));
-        lit.push(new Matrix4().compose(p, s.quaternion, new Vector3(0.004, 0.0024, 1)));
-        colors.push(portStates.get(key) === "blocking" ? lightColors.blocked : lightColors.up);
+        const p = new Vector3(0, s.h * 0.5 + 0.0016, 0.0015).applyQuaternion(s.quaternion).add(new Vector3(...s.pos));
+        lit.push(new Matrix4().compose(p, s.quaternion, new Vector3(0.0075, 0.0028, 1)));
+        const blocked = portStates.get(key) === "blocking";
+        if (!blocked) this.blinking.push({ index: lit.length - 1, seed: hashOf(link.id), at: p, on: true });
+        colors.push(blocked ? lightColors.blocked : lightColors.up);
       }
       if (!a || !b) continue;
       seen.add(link.id);
@@ -158,6 +168,23 @@ export class CablesLayer {
       this.lights!.setColorAt(i, colors[i]);
     });
     this.group.add(this.lights);
+  }
+
+  /** Traffic on the lights near the camera; true when one changed and the picture has to be drawn again. */
+  blink(seconds: number, camera: Camera): boolean {
+    if (!this.lights || this.blinking.length === 0) return false;
+    const view = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let changed = false;
+    for (const light of this.blinking) {
+      if (light.at.distanceTo(camera.position) > blinkReach || !view.containsPoint(light.at)) continue;
+      const on = ledOn(light.seed, seconds);
+      if (on === light.on) continue;
+      light.on = on;
+      this.lights.setColorAt(light.index, on ? lightColors.up : lightColors.dark);
+      changed = true;
+    }
+    if (changed) this.lights.instanceColor!.needsUpdate = true;
+    return changed;
   }
 
   private tube(points: Vec[]): TubeGeometry {
