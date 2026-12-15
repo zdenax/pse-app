@@ -57,6 +57,9 @@ IP adresy, ping a obě cvičení).
 
 ## Rychlé spuštění
 
+**Ikona v Docku (macOS):** `scripts/make-web-app.sh` sestaví `NetSketch.app` do Aplikací. Je to webová verze uvnitř aplikace,
+po kliknutí se otevře ve výchozím prohlížeči a nepotřebuje internet. Po změně kódu skript spustit znovu.
+
 **Webová verze (Windows, Linux, macOS):** potřebuje jen [Node.js](https://nodejs.org) 20 nebo novější.
 
 ```sh
