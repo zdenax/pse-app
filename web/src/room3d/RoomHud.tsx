@@ -8,6 +8,8 @@ export interface HudState {
   walking: boolean;
   /** The mouse steers the view. */
   locked: boolean;
+  /** Sounds are on. */
+  sound: boolean;
   /** "V ruce: SW1", "Kabel z: SW1 Fa0/1" or "". */
   hands: string;
   hints: Hint[];
@@ -17,14 +19,19 @@ export interface HudState {
 const walkHelp = "Klikněte do učebny a choďte: WASD nebo šipky, Shift rychleji, kolečko přiblíží, Z pustí myš, O rozhled.";
 const orbitHelp = "Rozhled: myš otáčí, kolečko přibližuje, pravé tlačítko posouvá, O chůze.";
 
-export function RoomHud({ state, onAction, onMode }: { state: HudState; onAction: (id: ActionID) => void; onMode: () => void }) {
-  const { walking, locked, hands, hints, toast } = state;
+export function RoomHud({ state, onAction, onMode, onSound }: { state: HudState; onAction: (id: ActionID) => void; onMode: () => void; onSound: () => void }) {
+  const { walking, locked, sound, hands, hints, toast } = state;
   return (
     <>
       {locked && <div className="room3d-crosshair" aria-hidden="true" />}
-      <button type="button" className="room3d-mode" aria-pressed={!walking} title="Přepne chůzi a rozhled (O)" onClick={onMode}>
-        {walking ? "Chůze" : "Rozhled"}
-      </button>
+      <div className="room3d-top">
+        <button type="button" aria-pressed={sound} title={sound ? "Vypne zvuky (M)" : "Zapne zvuky (M)"} onClick={onSound}>
+          <Icon name={sound ? "sound" : "soundOff"} size={16} /> Zvuky
+        </button>
+        <button type="button" className="room3d-mode" aria-pressed={!walking} title="Přepne chůzi a rozhled (O)" onClick={onMode}>
+          {walking ? "Chůze" : "Rozhled"}
+        </button>
+      </div>
       <div className="room3d-bottom">
         <div className={toast?.bad ? "room3d-toast bad" : "room3d-toast"} role="status">
           {toast && (

@@ -2,7 +2,7 @@
 // with the project): double desks with monitors, the patch panel with its sockets and PCs (pickable devices).
 // Positions come from layout.ts and the preset; everything small is merged by Kit.
 
-import { BoxGeometry, CanvasTexture, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, SRGBColorSpace, type Object3D } from "three";
+import { BoxGeometry, CanvasTexture, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, SRGBColorSpace, type Matrix4, type Object3D } from "three";
 import { deskPanelPorts } from "../core/desk-panel";
 import type { Device, Project } from "../core/model";
 import type { Bag } from "./bag";
@@ -312,6 +312,8 @@ export interface Furniture {
   pcs: Mesh[];
   /** Invisible boxes around the monitors; `userData.deviceID` is the PC. */
   screens: Mesh[];
+  /** Where the picture of every PC goes: the middle of the screen of its monitor, by device id. */
+  pictures: Map<string, Matrix4>;
   /** Invisible: the face of the panel on each desk (`userData.panelOf` = desk id) and the box around it (`userData.panelBoxOf`). */
   panels: Mesh[];
   /** Solid things a ray from the eye must not pass through to reach a PC. */
@@ -323,6 +325,7 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   const rand = random(99);
   const pcs: Mesh[] = [];
   const screens: Mesh[] = [];
+  const pictures = new Map<string, Matrix4>();
   const panels: Mesh[] = [];
   const screen = bag.add(new BoxGeometry(monitorSize.w + 0.01, monitorSize.h + 0.01, 0.12));
   const body = bag.add(new MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.55, metalness: 0.2 }));
@@ -334,9 +337,9 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   const hitBox = bag.add(new BoxGeometry(boxW + 0.004, boxH + 0.004, faceZ - back - 0.004));
   desks.forEach((desk, i) => {
     const turn = desk.facing === 1 ? 0 : Math.PI;
+    let monitors: Matrix4[] = [];
     kit.at(desk.x, 0, desk.z, turn, () => {
-      if (desk.teacher) teacherDesk(kit, m);
-      else studentDesk(kit, m, rand);
+      monitors = desk.teacher ? teacherDesk(kit, m) : studentDesk(kit, m, rand);
       panelBox(kit, m);
       const v = (px: number) => 1 - (i + px / panelRow) / desks.length;
       kit.plane(faces, colors.white, w, h, 0, deskSize.h + boxH / 2, faceZ, -tilt, 0, [0, v(deskPanelFace.height), 1, v(0)]);
@@ -354,9 +357,10 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
     };
     hit(hitFace, deskSize.h + boxH / 2, faceZ, -tilt, { panelOf: desk.id });
     hit(hitBox, deskSize.h + boxH / 2, (faceZ + back) / 2 - 0.006, 0, { panelBoxOf: desk.id });
-    for (const seat of desk.seats) {
+    for (const [n, seat] of desk.seats.entries()) {
       const device = seat.deviceID ? devices.get(seat.deviceID) : undefined;
       if (!device) continue;
+      if (monitors[n]) pictures.set(device.id, monitors[n]);
       pcs.push(pcMesh(device, desk, seat, body, bag, anisotropy, kit, m));
       // The PC hangs under the desk top, out of sight from the chair: aiming at its monitor means the PC.
       const target = new Mesh(screen);
@@ -368,7 +372,7 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   });
   // The occluders include the desk tops; cables and the picture of the panels never block the pointer.
   const meshes = kit.build(parent, bag);
-  return { pcs, screens, panels, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.screen || mesh.material === m.desktop) };
+  return { pcs, screens, pictures, panels, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.screen || mesh.material === m.monitorOff) };
 }
 
 /** Depth of the taped label on the lid of the panel box, in metres and in pixels of the picture. */
@@ -481,13 +485,15 @@ function monitorCables(kit: Kit, m: Materials, rand: () => number, x: number, si
   }
 }
 
-function studentDesk(kit: Kit, m: Materials, rand: () => number): void {
+/** Returns the screens of its monitors in the order of the seats. */
+function studentDesk(kit: Kit, m: Materials, rand: () => number): Matrix4[] {
   const { h } = deskSize;
+  const screens: Matrix4[] = [];
   deskTop(kit, m);
   cablesToFloor(kit, m, rand);
   for (const s of [-1, 1]) {
     const x = s * monitorOffsetX.student;
-    monitor(kit, m, x, h, monitorZ, -s * 0.05 + (rand() - 0.5) * 0.1);
+    screens.push(monitor(kit, m, x, h, monitorZ, -s * 0.05 + (rand() - 0.5) * 0.1));
     floorShadow(kit, m, x, monitorZ + 0.04, 0.6, 0.42, 0.3, h + 0.001);
     keyboardAndMouse(kit, m, x - (s === 1 ? 0.09 : 0.02), h, 0.14 + rand() * 0.03, (rand() - 0.5) * 0.12);
     monitorCables(kit, m, rand, x, s);
@@ -497,10 +503,11 @@ function studentDesk(kit: Kit, m: Materials, rand: () => number): void {
   const left = [deskCableColors.yellow, deskCableColors.grey, deskCableColors.red];
   const n = 1 + Math.floor(rand() * 2);
   for (let i = 0; i < n; i++) coiledCord(kit, m, left[Math.floor(rand() * left.length)], (i === 0 ? -1 : 1) * (0.06 + rand() * 0.06), h, 0.27 + (rand() - 0.5) * 0.06, rand);
+  return screens;
 }
 
 /** Teacher's desk: closed panels toward the students and on the sides, one monitor, the phone, the blue chair. */
-function teacherDesk(kit: Kit, m: Materials): void {
+function teacherDesk(kit: Kit, m: Materials): Matrix4[] {
   const { w, d, h } = deskSize;
   const rand = random(7);
   const white = 0xf4f3f0;
@@ -515,7 +522,7 @@ function teacherDesk(kit: Kit, m: Materials): void {
   }
   cablesToFloor(kit, m, rand, 0.2); // behind the closed front
   const x = monitorOffsetX.teacher;
-  monitor(kit, m, x, h, monitorZ, -0.12);
+  const screen = monitor(kit, m, x, h, monitorZ, -0.12);
   floorShadow(kit, m, x, monitorZ + 0.04, 0.6, 0.42, 0.3, h + 0.001);
   keyboardAndMouse(kit, m, x - 0.2, h, 0.16, 0.05);
   monitorCables(kit, m, rand, x, 1);
@@ -527,6 +534,7 @@ function teacherDesk(kit: Kit, m: Materials): void {
   for (const [i, c] of [0xc0301f, 0x1d4e9e].entries()) kit.bar(m.satin, c, [-0.42 + i * 0.03, h + 0.006, -0.08], [-0.5 + i * 0.05, h + 0.006, 0], 0.0045, 6);
   officeChair(kit, m, 0.05, 0.72, 0.5);
   floorShadow(kit, m, 0, 0, w + 0.3, d + 0.3, 0.5);
+  return [screen];
 }
 
 /** A PC hanging under the desk: the front looks to the seat, at the back are the ports with blue cables. */

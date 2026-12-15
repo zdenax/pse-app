@@ -97,6 +97,8 @@ export const pcSize = { w: 0.18, h: 0.4, d: 0.42 };
 export const pcOffsetX = 0.62;
 export const pcBottomY = 0.28;
 export const monitorSize = { w: 0.55, h: 0.33, d: 0.035 };
+/** The lit part of a monitor. */
+export const pictureSize = { w: 0.53, h: 0.295 };
 /** Monitors stand on both sides of the panel: distance from the middle of the desk, z of the foot (local frame). */
 export const monitorOffsetX = { student: 0.5, teacher: 0.53 };
 export const monitorZ = -0.17;

@@ -48,6 +48,11 @@ export class Kit {
     this.frame = outer;
   }
 
+  /** A point of the current local frame in the room, for a mesh that is not part of the kit. */
+  place(x: number, y: number, z: number): Matrix4 {
+    return this.frame.clone().multiply(new Matrix4().makeTranslation(x, y, z));
+  }
+
   box(m: Material, color: number, w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, alpha = 1): void {
     const g = new BoxGeometry(w, h, d);
     const uv = g.attributes.uv;

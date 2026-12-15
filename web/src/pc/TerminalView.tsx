@@ -12,7 +12,7 @@ import type { TerminalModel } from "./terminal-model";
 const scrollbarWidth = 16;
 const fallbackFonts = '"Liberation Mono", "DejaVu Sans Mono", monospace';
 
-const fontOf = ({ font, fontSize }: PuttySettings) => ({ family: `"${font}", ${fallbackFonts}`, px: Math.round((fontSize * 4) / 3) });
+export const fontOf = ({ font, fontSize }: PuttySettings) => ({ family: `"${font}", ${fallbackFonts}`, px: Math.round((fontSize * 4) / 3) });
 
 let canvas: CanvasRenderingContext2D | null = null;
 export function cellSize(settings: PuttySettings): { width: number; height: number } {
@@ -31,7 +31,7 @@ export function terminalSize(settings: PuttySettings): { width: number; height: 
   };
 }
 
-function runStyle({ style }: Run, colours: string[]): CSSProperties | undefined {
+export function runStyle({ style }: Run, colours: string[]): CSSProperties | undefined {
   const { fg, bg, bold, inverse } = style;
   const front = fg === null ? colours[bold ? 1 : 0] : colours[ansiColour(bold && fg < 8 ? fg + 8 : fg)];
   const back = bg === null ? colours[2] : colours[ansiColour(bg)];
