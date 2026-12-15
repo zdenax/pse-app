@@ -342,3 +342,68 @@ klik do prázdna výběr zruší. Delete ve 3D režimu nic nemaže.
 
 Chůze (WASD), dveře do 7.07, stoly, kabely na tyči, zadní strana patch panelu, vyndávání zařízení.
 Okno a dveře jsou jen plochy. Rozměry místnosti a pozice skříní jsou odhad.
+
+## Interakce (fáze 3 a 4)
+
+Vše, co hráč ve 3D udělá, je obyčejná úprava projektu přes store (`setRoom`, `connect`, `removeLink`,
+`addDeviceFromTemplate`), takže 2D schéma, simulace, uložení i undo fungují beze změny.
+
+### Klávesy
+
+| Klávesa | Co dělá |
+|---|---|
+| klik | podle toho, na co hráč míří: port = začít / dokončit kabel, počítač nebo krabice = seznam portů, skříň se zařízením v ruce = vložit, jinak vybrat |
+| F | vzít zařízení / vložit ho do skříně nebo odložit na ni |
+| X | odpojit kabel z portu nebo zásuvky; se zařízením v ruce ho odloží do skladu |
+| C | konzole zaměřeného zařízení |
+| Tab nebo I | sklad (Tab jen když je hráč ve scéně, jinak patří stránce) |
+| Z (nebo Esc) | o krok zpět, jeden stisk = jeden krok: zavřít sklad nebo seznam portů, jinak zrušit rozdělaný kabel, jinak pustit myš; zařízení v ruce zůstane |
+| pravé tlačítko | zrušit rozdělaný kabel, nebo odložit zařízení z ruky do skladu |
+| E | vybrat zařízení (inspektor) |
+| O | chůze / rozhled, interakce funguje v obou (v rozhledu míří kurzor) |
+| Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z | zpět / znovu |
+
+**Z místo Esc:** Safari na Esc ukazuje banner a ukončuje celou obrazovku, proto texty uvádějí Z. Porovnává se
+napsané písmeno (`event.key`), protože na české QWERTZ je Z na fyzické klávese `KeyY`; ostatní písmena jsou tam na
+stejných místech. Při psaní (konzole, hledání, inspektor) Z jen píše. Sklad se proto otevírá s výběrem v seznamu
+a do hledání vede H nebo klik. Esc za zamčené myši si bere prohlížeč: pustí ji hned a kabel se zruší zároveň.
+Odmítne-li prohlížeč myš krátce po uvolnění, zkusí se zamknout ještě jednou po 1,3 s.
+
+Řádek dole ukazuje jen to, co jde právě teď, a jeho položky jsou i tlačítka (v rozhledu pak platí pro vybrané
+zařízení). Delete a Backspace ve 3D nic nemažou. Dialog i konzole myš pustí; po zavření dialogu se chůze obnoví
+sama (nedovolí-li to prohlížeč, stačí kliknout), po konzoli klikem do učebny.
+
+### Pravidla
+
+- V ruce je nejvýš jedno zařízení, nebo jeden rozdělaný kabel. Zařízení v ruce je v projektu bez místa
+  (`room.spares`); „v ruce“ je jen stav obrazovky (`Interaction.held`).
+- **Zapojené zařízení** se vyndá až druhým stiskem F, protože kabel bez zařízení nemá kam vést. Odpojení kabelů
+  a vyndání je jeden krok undo. Pohled jinam otázku zruší. Vložení je samostatný krok.
+- Cílová pozice se přichytí na volné místo nejvýš o 1 U vedle, jinak je obrys červený a vložení se odmítne.
+- Na vrch skříně se míří těsně nad ni; zařízení tam leží na sobě (`Rack.top`) a štítek skříně stojí na nich.
+- Počítače na stolech se nepřenášejí. Sklad nabízí jen to, co patří do skříně (`isRackMountable`), a místo
+  jednostranného patch panelu ten dvoustranný, kterým kabely procházejí.
+
+### Kabel do zásuvky v datech
+
+Zásuvka není zařízení. Zapojit PC do zásuvky 70.17 znamená `Link` z portu PC do ZADNÍHO portu `B_N` patch panelu
+ve skříni, kam zásuvka podle `outletMap` vede (70.17 → IDF70.2, port 1 → `IDF70.2-PP B1`). Převod dělá
+`outletTarget` v `port-info.ts`, zpátky `outletBehind`. Panel skříně = nejvyšší dvoustranný; panel, který už vzadu
+kabely má, si roli nechá, i když se nad něj vloží další. Bez panelu zásuvka nikam nevede. Cesta PC → zásuvka →
+`F_N` → switch je v simulaci jeden link (`collapsePatchPanels`).
+
+### Moduly
+
+| Soubor | Role |
+|---|---|
+| `interaction.ts` | ruce: vzít, vložit, kabel, sklad, nápověda; bez three a Reactu |
+| `port-pick.ts` | bod na čele ↔ port, bod na krabici ↔ zásuvka; počítá z `layoutFace` a ze stejných obdélníků, jaké se malují |
+| `port-info.ts` | kam port a zásuvka vedou, české popisky |
+| `cable-path.ts` | trasa kabelu (bok skříně, přes tyč, po podlaze dveřmi), zásah skříně paprskem |
+| `cables-mesh.ts` | kabely, konektory, LED, značka portu; mění se jen kabel, kterému se změnil konec nebo typ |
+| `held-mesh.ts` | zařízení v ruce a obrys cíle |
+| `RoomHud.tsx`, `Storage.tsx` | texty přes obraz, dialogy Sklad a výběr portu |
+
+Rozdělaný kabel je `store.pendingPort`, tedy stejný jako ve 2D. LED svítí zeleně podle
+`NetworkSimulator.isLinkUp` (`cli/sim/live-ports.ts`), oranžově port blokovaný STP; patch panel LED nemá.
+Barva kabelu: řada podle typu, odstín podle id linku.
