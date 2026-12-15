@@ -2148,11 +2148,19 @@ textarea.text-field {
   height: 2px;
 }
 
-.room3d-mode {
+.room3d-top {
   position: absolute;
   right: 10px;
   top: 10px;
   z-index: 2;
+  display: flex;
+  gap: 6px;
+}
+
+.room3d-top button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 5px 12px;
   border: 1px solid rgba(255, 255, 255, 0.5);
   border-radius: var(--radius-sm);

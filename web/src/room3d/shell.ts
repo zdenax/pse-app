@@ -3,7 +3,7 @@
 
 import type { Material } from "three";
 import type { Kit } from "./kit";
-import { roomSize, wallThickness, windowY, type Aabb } from "./layout";
+import { roomSize, wallThickness, windowParts, windowX, windowY, type Aabb } from "./layout";
 import { shadowBlob, shadowEdge, type Materials } from "./materials";
 
 export const colors = { white: 0xffffff, wall: 0xf6f0ee, trim: 0xf3f2ef, skirting: 0x17171a, steel: 0xc3c8cd, dark: 0x1b1c1f };
@@ -90,49 +90,34 @@ export function windowWall(kit: Kit, m: Materials, from: number, to: number, win
   for (const [a, b] of windows) {
     const mid = (a + b) / 2;
     const w = b - a;
-    const depth = 0.24;
+    const depth = -windowX;
     // White parapet, sill and the sides of the niche.
     kit.plane(m.wall, colors.wall, w, sill, 0.002, sill / 2, mid, 0, Math.PI / 2);
     kit.box(m.matte, colors.trim, 0.016, 0.06, w, 0.01, 0.03, mid);
     kit.box(m.satin, colors.trim, depth + 0.05, 0.03, w, -depth / 2 + 0.025, sill + 0.015, mid);
     for (const [z, ry] of [[a, 0], [b, Math.PI]] as const) kit.plane(m.concrete, colors.white, depth, top - sill, -depth / 2, (sill + top) / 2, z, 0, ry);
     kit.plane(m.concrete, colors.white, depth, w, -depth / 2, top, mid, Math.PI / 2);
-    windowUnit(kit, m, a, b, -depth);
+    windowUnit(kit, m, a, b);
   }
 }
 
-/** White frame, a wide (south) and a narrow (north) sash with dark glazing edges, glass and the brick reveal outside. */
-function windowUnit(kit: Kit, m: Materials, a: number, b: number, x: number): void {
+/** White frame with the fixed wide part, glass and the brick reveal outside; the narrow sash moves (fixtures-mesh.ts). */
+function windowUnit(kit: Kit, m: Materials, a: number, b: number): void {
   const { sill, top } = windowY;
+  const x = windowX;
+  const { post, y0, y1, fixed, opening } = windowParts([a, b]);
   const bottom = sill + 0.03;
   const h = top - bottom;
   const midY = (bottom + top) / 2;
-  const post = a + (b - a) * 0.4;
   const white = (w: number, hh: number, y: number, z: number, d = 0.07) => kit.box(m.satin, colors.trim, d, hh, w, x, y, z);
   white(0.07, h, midY, a + 0.035);
   white(0.07, h, midY, b - 0.035);
   white(0.16, h, midY, post);
   white(b - a, 0.07, bottom + 0.035, (a + b) / 2);
   white(b - a, 0.06, top - 0.03, (a + b) / 2);
-  for (const [z0, z1] of [[a + 0.07, post - 0.08], [post + 0.08, b - 0.07]]) {
-    const y0 = bottom + 0.07;
-    const y1 = top - 0.06;
-    // Sash 5 cm, then the thin black seal and the pane.
-    const mid = (z0 + z1) / 2;
-    const sash = 0.05;
-    for (const z of [z0 + sash / 2, z1 - sash / 2]) {
-      kit.box(m.satin, 0xeceae6, 0.085, y1 - y0, sash, x, (y0 + y1) / 2, z);
-      kit.box(m.matte, 0x22252a, 0.03, y1 - y0 - 2 * sash, 0.012, x, (y0 + y1) / 2, z + (z < mid ? 1 : -1) * 0.031);
-    }
-    for (const y of [y0 + sash / 2, y1 - sash / 2]) {
-      kit.box(m.satin, 0xeceae6, 0.085, sash, z1 - z0, x, y, mid);
-      kit.box(m.matte, 0x22252a, 0.03, 0.012, z1 - z0 - 2 * sash, x, y + (y < midY ? 1 : -1) * 0.031, mid);
-    }
-    kit.plane(m.glass, 0x9fb4c0, z1 - z0 - 2 * sash, y1 - y0 - 2 * sash, x, (y0 + y1) / 2, mid, 0, Math.PI / 2, "m", 0.12);
-    // Dark blind box at the top, outside.
-    kit.box(m.matte, 0x3c3a38, 0.02, 0.1, z1 - z0, x - 0.12, y1 - 0.1, mid);
-  }
-  kit.box(m.satin, 0xd9d8d4, 0.02, 0.13, 0.025, x + 0.055, 1.5, post); // handle
+  kit.at(x, y0, (fixed[0] + fixed[1]) / 2, 0, () => windowSash(kit, m, fixed[1] - fixed[0], y1 - y0));
+  // Dark blind box at the top, outside.
+  for (const [z0, z1] of [opening, fixed]) kit.box(m.matte, 0x3c3a38, 0.02, 0.1, z1 - z0, x - 0.12, y1 - 0.1, (z0 + z1) / 2);
   // Outer reveal of grey bricks.
   for (const [z, ry] of [[a, 0], [b, Math.PI]] as const) {
     kit.plane(m.matte, 0x8d8780, 0.34, h, x - 0.21, midY, z, 0, ry);
@@ -140,6 +125,18 @@ function windowUnit(kit: Kit, m: Materials, a: number, b: number, x: number): vo
   }
   kit.plane(m.matte, 0x2e2c2a, 0.34, b - a, x - 0.21, top, (a + b) / 2, Math.PI / 2);
   kit.plane(m.matte, 0x8f908f, 0.34, b - a, x - 0.21, bottom, (a + b) / 2, -Math.PI / 2);
+}
+
+/** Sash `w` x `h` with its black seal and the pane; it lies in the YZ plane, the origin is the middle of its lower edge. */
+export function windowSash(kit: Kit, m: Materials, w: number, h: number): void {
+  const t = 0.05;
+  for (const s of [-1, 1]) {
+    kit.box(m.satin, 0xeceae6, 0.085, h, t, 0, h / 2, s * (w / 2 - t / 2));
+    kit.box(m.satin, 0x22252a, 0.03, h - 2 * t, 0.012, 0, h / 2, s * (w / 2 - t / 2 - 0.031));
+    kit.box(m.satin, 0xeceae6, 0.085, t, w, 0, h / 2 + s * (h / 2 - t / 2), 0);
+    kit.box(m.satin, 0x22252a, 0.03, 0.012, w - 2 * t, 0, h / 2 + s * (h / 2 - t / 2 - 0.031), 0);
+  }
+  kit.plane(m.glass, 0x9fb4c0, w - 2 * t, h - 2 * t, 0, h / 2, 0, 0, Math.PI / 2, "m", 0.12);
 }
 
 /** Picture behind all windows, far enough to move when you walk. */
@@ -154,9 +151,14 @@ export function doorFrame(kit: Kit, mat: Material, color: number, centerX: numbe
   kit.box(mat, color, width, b, depth, centerX, height + b / 2 - 0.01, z);
 }
 
-/** Lever handle with a rosette and a lock, on the face of a leaf lying in the XY plane; `side` = where the lever points (x). */
-export function lever(kit: Kit, m: Materials, x: number, z: number, side: 1 | -1, out: 1 | -1): void {
-  for (const y of [1.05, 0.95]) kit.bar(m.metal, colors.steel, [x, y, z], [x, y, z + out * 0.012], 0.026, 14);
-  kit.bar(m.metal, colors.steel, [x, 1.05, z], [x, 1.05, z + out * 0.05], 0.009);
-  kit.bar(m.metal, colors.steel, [x - side * 0.005, 1.05, z + out * 0.05], [x + side * 0.125, 1.05, z + out * 0.05], 0.0095);
+/** Rosette and lock of a handle, on the face of a leaf lying in the XY plane. */
+export function rosettes(kit: Kit, m: Materials, x: number, z: number, out: 1 | -1): void {
+  for (const y of [leverY, leverY - 0.1]) kit.bar(m.metal, colors.steel, [x, y, z], [x, y, z + out * 0.012], 0.026, 14);
+}
+export const leverY = 1.05;
+
+/** The lever itself, its spindle in the origin along z; `side` = where it points (x). */
+export function lever(kit: Kit, m: Materials, side: 1 | -1, out: 1 | -1): void {
+  kit.bar(m.metal, colors.steel, [0, 0, 0], [0, 0, out * 0.05], 0.009);
+  kit.bar(m.metal, colors.steel, [-side * 0.005, 0, out * 0.05], [side * 0.125, 0, out * 0.05], 0.0095);
 }

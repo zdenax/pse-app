@@ -11,18 +11,22 @@ import { deskPanelPorts, panelLabels } from "../core/desk-panel";
 import type { PortRef, Project } from "../core/model";
 import { linkAt, linksOfDevice } from "../core/project";
 import type { ProjectStoreAPI } from "../core/store-api";
+import { browserSettings } from "../ui/app-model";
 import { useApp } from "../ui/store-context";
 import { rackAim, type Vec } from "./cable-path";
 import { CablesLayer } from "./cables-mesh";
+import { fixtures, fixtureText, onFixture, type Fixture } from "./fixtures";
 import { HeldLayer } from "./held-mesh";
+import { MonitorLayer, type PcScreens } from "./monitors";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
-import { cameraFov, clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
+import { cameraFov, clampOrbit, classroom, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
 import { deskName, deskPortLines, portLines, portName } from "./port-info";
 import { deskPanelFace, faceOf, portAtUV } from "./port-pick";
 import type { DeviceMeshInfo } from "./rack-mesh";
 import { ledStepMs } from "./led";
 import { RoomHud, type HudState } from "./RoomHud";
 import { RoomScene } from "./scene";
+import { RoomSound, soundOfChange, soundOfFixture } from "./sound";
 import { PortPicker, Storage, type PortListing, type StoragePick } from "./Storage";
 import { anyWalkKey, blocked, noKeys, walkKeyOf, walkStep, zoomFov, type WalkKeys } from "./walk";
 
@@ -47,12 +51,19 @@ export interface Room3DHostProps {
 type Overlay = { kind: "storage" } | { kind: "ports"; listing: PortListing } | { kind: "pc"; deviceID: string };
 
 /** Sitting at a lab PC: its own screen instead of the console window (src/pc, own chunk). */
-const PcScreen = lazy(() => import("../pc/PcScreen"));
+const PcScreen = lazy(() => import("../pc/PcScreen").then((chunk) => (pcScreens = chunk)));
+/** The chunk with the screens of the PCs; null until somebody sits down at one (then no monitor is on either). */
+let pcScreens: PcScreens | null = null;
+/** How often a monitor may change, in milliseconds. */
+const monitorStepMs = 250;
+/** Key of the "Zvuky" button in the settings. */
+const soundKey = "netsketch.room3d.sound";
 const isLabPC = (device: { templateID: string }) => device.templateID === "hyperv-host" || device.templateID === "lab-pc";
 
 /** What the React part calls in the running 3D view. */
 interface Controls3D {
   toggleMode(): void;
+  toggleSound(): void;
   action(id: ActionID): void;
   pickPort(ref: PortRef): void;
   unplug(ref: PortRef): void;
@@ -68,7 +79,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<Controls3D | null>(null);
-  const [hud, setHud] = useState<HudState>({ walking: true, locked: false, hands: "", hints: [], toast: null });
+  const [hud, setHud] = useState<HudState>({ walking: true, locked: false, sound: true, hands: "", hints: [], toast: null });
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const liveRef = useRef(noPorts);
 
@@ -90,6 +101,8 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const cables = new CablesLayer(room);
     const heldLayer = new HeldLayer(anisotropy);
     room.scene.add(heldLayer.ghost);
+    const monitors = new MonitorLayer(room, store, anisotropy);
+    const sound = new RoomSound({ on: browserSettings.get(soundKey) !== "off" });
     const hands = new Interaction(store);
     const camera = new PerspectiveCamera(cameraFov, 1, 0.05, 30);
     camera.rotation.order = "YXZ";
@@ -130,10 +143,12 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     let last = 0;
     const draw = () => {
       if (mode === "walk") applyPose();
+      sound.moveTo(camera.position.x, camera.position.z);
       const ref = target?.kind === "port" || target?.kind === "deskPort" ? target.ref : null;
       cables.showStarted(store.project, store.activeCableType, hands.pending, ref, hand.toArray() as Vec);
+      cables.setDark(1 - room.lamps.lampsOf("7.09"));
       renderer.render(room.scene, camera);
-      heldLayer.render(renderer, camera.aspect);
+      heldLayer.render(renderer, camera.aspect, 0.15 + 0.85 * room.lamps.lampsOf(camera.position.z < classroom.minZ ? "7.09" : "7.07"));
     };
     const requestRender = () => {
       if (!frame) frame = requestAnimationFrame(() => ((frame = 0), draw()));
@@ -143,10 +158,23 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (document.hidden || dialogOpen || still.matches) return;
       if (cables.blink(performance.now() / 1000, camera)) requestRender();
     }, ledStepMs);
-    const active = () => mode === "walk" && (locked() || anyWalkKey(keys));
+    const refreshMonitors = (force = false) => {
+      if (pcScreens && monitors.refresh(pcScreens, force)) requestRender();
+    };
+    const monitorTimer = window.setInterval(() => {
+      if (!document.hidden && !dialogOpen) refreshMonitors();
+    }, monitorStepMs);
+    const active = () => room.fixtures.moving || (mode === "walk" && (locked() || anyWalkKey(keys)));
     const tick = (now: number) => {
       loop = 0;
-      const p = walkStep(pose, keys, pose.yaw, (now - last) / 1000, obstacles);
+      const seconds = (now - last) / 1000;
+      if (room.fixtures.moving) {
+        room.fixtures.step(still.matches ? Infinity : seconds);
+        updateObstacles();
+        if (!room.fixtures.moving) refreshAim(); // the leaf or the sash is elsewhere now
+      }
+      const p = walkStep(pose, keys, pose.yaw, seconds, obstacles);
+      sound.walk(Math.hypot(p.x - pose.x, p.z - pose.z), seconds);
       pose.x = p.x;
       pose.z = p.z;
       last = now;
@@ -179,6 +207,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const next: HudState = {
         walking: mode === "walk",
         locked: locked(),
+        sound: sound.on,
         hands: held ? `V ruce: ${held.hostname}` : hands.pending ? `Kabel z: ${portName(project, hands.pending)}` : "",
         hints: [
           ...(project.room ? hintsFor(project, hands, actionTarget(), hasConsole) : []),
@@ -213,14 +242,20 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const { origin, direction } = raycaster.ray;
       raycaster.ray.at(0.8, hand);
       hand.y -= 0.1;
+      const fixtureAt = (data: object): Target | null => {
+        const { fixture } = data as { fixture?: Fixture };
+        return fixture ? { kind: "fixture", fixture, on: fixtures.isOn(fixture) } : null;
+      };
       if (hands.held) {
         const hit = rackAim(origin.toArray() as Vec, direction.toArray() as Vec, rackPlacements(lab), raycaster.far);
-        if (!hit || hit.distance > room.blockedAt(raycaster)) return null;
+        if (!hit || hit.distance > room.blockedAt(raycaster)) return fixtureAt(room.pick(raycaster, room.fixtures.hits)?.object.userData ?? {});
         return hit.at < 0 ? { kind: "top", rackID: hit.rackID } : hands.slotFor(hit.rackID, hit.at);
       }
       const hit = room.pick(raycaster);
       if (!hit) return null;
       if (hit.distance < 1.2) hand.copy(hit.point).addScaledVector(direction, -0.05);
+      const fixture = fixtureAt(hit.object.userData);
+      if (fixture) return fixture;
       const { panelOf, panelBoxOf } = hit.object.userData as { panelOf?: string; panelBoxOf?: string };
       if (panelOf || panelBoxOf) {
         const deskID = (panelOf ?? panelBoxOf)!;
@@ -256,6 +291,8 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
           return [`${t.rackID} · U${t.u}${t.sizeU > 1 ? `–U${t.u + t.sizeU - 1}` : ""}`, t.ok ? "volné" : "obsazené"];
         case "top":
           return [`${t.rackID} · vrch skříně`];
+        case "fixture":
+          return [fixtureText(t.fixture, t.on).name];
         default:
           return [];
       }
@@ -279,7 +316,9 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
         tooltip.textContent = tooltipLines(next).join("\n");
         updateHud();
       }
-      tooltip.style.display = tooltip.textContent && next ? "block" : "none";
+      // Zoomed in on a lit monitor the player reads it: the label would cover the text.
+      const reading = next?.kind === "pc" && camera.fov < cameraFov / 2 && monitors.isLit(next.deviceID);
+      tooltip.style.display = tooltip.textContent && next && !reading ? "block" : "none";
       // Keep the tooltip inside the picture.
       const left = Math.min(x, container.clientWidth - tooltip.offsetWidth - 8);
       tooltip.style.transform = `translate(${left}px, ${y}px)`;
@@ -315,11 +354,14 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const openDialog = (next: Overlay) => {
       releaseMouse();
       dialogOpen = true;
+      sound.setSeated(next.kind === "pc");
       setOverlay(next);
     };
     const closeDialog = () => {
       dialogOpen = false;
+      sound.setSeated(false);
       setOverlay(null);
+      refreshMonitors(true); // also what changed inside the windows, like a draft in a dialog
       container.focus({ preventScroll: true });
       refreshAim();
       if (relock) lock();
@@ -351,6 +393,13 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const { project } = store;
       switch (id) {
         case "primary":
+          if (t?.kind === "fixture") {
+            // The room is no part of the project: a started cable or a device in the hands stays as it is.
+            say(fixtures.use(t.fixture, mode === "walk" ? pose : null));
+            updateObstacles();
+            refreshAim();
+            return kick();
+          }
           if (hands.held) return act("grab");
           if (t?.kind === "port" || (t?.kind === "deskPort" && t.ref)) {
             say(hands.clickPort(t.ref!));
@@ -515,8 +564,16 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (dialogOpen || app.isModalOpen || isEditable(event.target) || event.metaKey || event.ctrlKey || event.altKey || !hasFocus()) return;
       const onScene = locked() || document.activeElement === container;
       const action = actionKeys[event.code];
+      if (event.code === "KeyE" && target?.kind === "fixture") {
+        if (!event.repeat) act("primary");
+        return;
+      }
       if (event.code === "KeyO") {
         if (!event.repeat) setMode(mode === "walk" ? "orbit" : "walk");
+        return;
+      }
+      if (event.code === "KeyM") {
+        if (!event.repeat) toggleSound();
         return;
       }
       // Tab belongs to the page until the player is in the scene.
@@ -563,6 +620,24 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     window.addEventListener("blur", releaseKeys);
     document.addEventListener("pointerlockchange", onLockChange);
     document.addEventListener("pointerlockerror", onLockError);
+
+    // MARK: Sound (the browser allows it only after a gesture)
+    const toggleSound = () => {
+      sound.setOn(!sound.on);
+      browserSettings.set(soundKey, sound.on ? "on" : "off");
+      updateHud();
+    };
+    // The door may have been left closed on the last visit.
+    sound.setMuffled(!fixtures.isOn({ kind: "door", id: "7.07-7.09" }));
+    const stopFixtureSounds = onFixture((kind, _id, on) => {
+      if (kind === "door") sound.setMuffled(!on);
+      sound.play(soundOfFixture(kind, on));
+    });
+    const wakeSound = () => sound.wake();
+    const onVisibility = () => sound.setHidden(document.hidden);
+    document.addEventListener("pointerdown", wakeSound, true);
+    document.addEventListener("keydown", wakeSound, true);
+    document.addEventListener("visibilitychange", onVisibility);
 
     // MARK: Mode: walk (default) / orbit
     function setMode(next: "walk" | "orbit") {
@@ -614,12 +689,22 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     observer.observe(container);
 
     const selectedDevice = () => store.selection.find((item) => item.kind === "device")?.id ?? null;
+    const updateObstacles = () => {
+      const lab = store.project.room;
+      obstacles = lab ? walkObstacles(lab, room.fixtures.doorState) : wallBoxes;
+    };
     let drawn: Project | null = null;
     const sync = () => {
       const { project } = store;
-      const changed = room.sync(project);
-      if (changed) obstacles = project.room ? walkObstacles(project.room) : wallBoxes;
+      if (room.sync(project)) {
+        updateObstacles();
+        const { room: lab } = project;
+        sound.setRacks(lab ? rackPlacements({ ...lab, racks: lab.racks.filter((rack) => rack.slots.length) }).map((p) => ({ x: p.centerX, z: p.frontZ })) : []);
+        refreshMonitors();
+      }
       if (project !== drawn) {
+        const heard = drawn && soundOfChange(drawn, project);
+        if (heard) sound.play(heard);
         drawn = project;
         liveRef.current = livePorts?.(project) ?? noPorts;
         cables.sync(project, liveRef.current, portStates?.(project) ?? noStates);
@@ -632,6 +717,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     };
     controlsRef.current = {
       toggleMode: () => setMode(mode === "walk" ? "orbit" : "walk"),
+      toggleSound,
       action: act,
       pickPort(ref) {
         say(hands.clickPort(ref));
@@ -654,6 +740,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       cancelAnimationFrame(loop);
       cancelAnimationFrame(hoverFrame);
       window.clearInterval(blinkTimer);
+      window.clearInterval(monitorTimer);
       window.clearTimeout(toastTimer);
       controlsRef.current = null;
       if (document.pointerLockElement === el) document.exitPointerLock();
@@ -671,10 +758,16 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       window.removeEventListener("blur", releaseKeys);
       document.removeEventListener("pointerlockchange", onLockChange);
       document.removeEventListener("pointerlockerror", onLockError);
+      document.removeEventListener("pointerdown", wakeSound, true);
+      document.removeEventListener("keydown", wakeSound, true);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.clearTimeout(lockTimer);
       controls.dispose();
       cables.dispose();
       heldLayer.dispose();
+      monitors.dispose();
+      stopFixtureSounds();
+      sound.dispose();
       room.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
@@ -689,7 +782,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
   return (
     <div ref={containerRef} className="room3d-host" tabIndex={-1}>
       <div ref={tooltipRef} className="room3d-tooltip" role="tooltip" style={{ display: "none" }} />
-      <RoomHud state={hud} onAction={(id) => controls().action(id)} onMode={() => controls().toggleMode()} />
+      <RoomHud state={hud} onAction={(id) => controls().action(id)} onMode={() => controls().toggleMode()} onSound={() => controls().toggleSound()} />
       {/* Z closes a dialog like Esc, except while typing; the dialog keeps its keys from the page. */}
       <div
         onKeyDownCapture={(event) => {

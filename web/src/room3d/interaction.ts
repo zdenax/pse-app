@@ -14,6 +14,7 @@ import { heightsOf, liveRoom, putInRack } from "../core/rack-moves";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { errorMessage } from "../ui/app-model";
 import { plural } from "../ui/czech";
+import { fixtureText, type Fixture } from "./fixtures";
 import { otherSide, portName } from "./port-info";
 
 /** What the player aims at. */
@@ -25,6 +26,8 @@ export type Target =
   | { kind: "deskPanel"; deskID: string }
   /** A port of it; `ref` is what a cord in it is really plugged into (null = nothing behind it). */
   | { kind: "deskPort"; deskID: string; port: number; ref: PortRef | null }
+  /** A switch, door or window of the room; works with full hands too. `on` as in `Fixtures.isOn`. */
+  | { kind: "fixture"; fixture: Fixture; on: boolean }
   /** Only with a device in the hands: where it would go. */
   | { kind: "slot"; rackID: string; u: number; sizeU: number; ok: boolean }
   | { kind: "top"; rackID: string };
@@ -261,11 +264,12 @@ export interface Hint {
 /** What can be done now, for the line at the bottom of the screen. */
 export function hintsFor(project: Project, hands: Interaction, target: Target | null, hasConsole: (id: string) => boolean): Hint[] {
   const hints: Hint[] = [];
+  if (target?.kind === "fixture") hints.push({ key: "E / klik", label: fixtureText(target.fixture, target.on).action, action: "primary" });
   if (hands.held) {
     if (target?.kind === "slot" && target.ok) hints.push({ key: "F / klik", label: `vložit do ${target.rackID}, U${target.u}`, action: "grab" });
     else if (target?.kind === "slot") hints.push({ key: "", label: `U${target.u} je obsazené` });
     else if (target?.kind === "top") hints.push({ key: "F / klik", label: `odložit na ${target.rackID}`, action: "grab" });
-    else hints.push({ key: "", label: "namiřte na skříň" });
+    else if (!target) hints.push({ key: "", label: "namiřte na skříň" });
     hints.push({ key: "X / pravé tl.", label: "do skladu", action: "cancel" }, { key: "Tab", label: "sklad", action: "storage" });
     return hints;
   }

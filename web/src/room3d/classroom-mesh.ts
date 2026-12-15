@@ -2,7 +2,7 @@
 // with the project): double desks with monitors, the patch panel with its sockets and PCs (pickable devices).
 // Positions come from layout.ts and the preset; everything small is merged by Kit.
 
-import { BoxGeometry, CanvasTexture, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, SRGBColorSpace, type Object3D } from "three";
+import { BoxGeometry, CanvasTexture, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, SRGBColorSpace, type Matrix4, type Object3D } from "three";
 import { deskPanelPorts } from "../core/desk-panel";
 import type { Device, Project } from "../core/model";
 import type { Bag } from "./bag";
@@ -16,6 +16,7 @@ import {
   deskPlacements,
   deskSize,
   doorBetween,
+  doorLeaf,
   monitorOffsetX,
   monitorSize,
   monitorZ,
@@ -32,7 +33,7 @@ import { paint, random, type Materials } from "./materials";
 import { cableSnake, chair, coiledCord, coolingPanel, cord, deskCableColors, duct, flange, keyboardAndMouse, monitor, officeChair, panelLamp, phone, powerStrip } from "./props";
 import { deskPanelFace } from "./port-pick";
 import { splitFront, type DeviceMeshInfo } from "./rack-mesh";
-import { colors, doorFrame, floorAndCeiling, floorShadow, lever, wall, windowWall } from "./shell";
+import { colors, doorFrame, floorAndCeiling, floorShadow, rosettes, wall, windowWall } from "./shell";
 
 const H = classroom.height;
 
@@ -51,9 +52,8 @@ export function buildClassroom(parent: Object3D, m: Materials, bag: Bag, anisotr
   wall(kit, m, "w", maxX, minZ, maxZ, [{ from: cd.z - cd.width / 2, to: cd.glassToZ, bottom: 0, top: cd.height }]);
   corridorSide(kit, m);
 
-  // Front wall: TV, thermostat, switches. The frame of the door to 7.09 is built with 7.09.
+  // Front wall: TV, thermostat. The frame of the door to 7.09 is built with 7.09.
   television(kit, m, bag, anisotropy);
-  kit.round(m.satin, 0x141416, 0.08, 0.08, 0.012, 0.004, 5.95, 1.1, minZ + 0.006);
   kit.round(m.satin, colors.trim, 0.11, 0.15, 0.02, 0.005, 2.95, 2.2, minZ + 0.01);
   kit.round(m.satin, 0xe9e9e6, 0.09, 0.09, 0.07, 0.02, 0.22, 2.55, minZ + 0.05); // camera
   kit.bar(m.matte, 0x15161a, [0.22, 2.53, minZ + 0.08], [0.24, 2.5, minZ + 0.13], 0.026, 12);
@@ -92,7 +92,7 @@ export function buildClassroom(parent: Object3D, m: Materials, bag: Bag, anisotr
   return kit.build(parent, bag).filter((mesh) => solid.has(mesh.material));
 }
 
-/** The closed dark door with the glazed part, and the piece of the yellow corridor you see through the glass. */
+/** The locked dark door with the glazed part, and the piece of the yellow corridor you see through the glass. */
 function corridorSide(kit: Kit, m: Materials): void {
   const { z, width, height, glassToZ } = classroomCorridorDoor;
   const x = classroom.maxX;
@@ -106,7 +106,7 @@ function corridorSide(kit: Kit, m: Materials): void {
   frame((z1 + glassToZ) / 2, glassToZ - z1, 0, 0.06);
   kit.at(x, 0, z, -Math.PI / 2, () => {
     kit.box(m.wood, colors.white, width - 0.05, height - 0.07, 0.04, 0, (height - 0.07) / 2 + 0.005, -0.01);
-    lever(kit, m, 0.36, 0.012, -1, 1);
+    rosettes(kit, m, 0.36, 0.012, 1);
     kit.box(m.satin, 0xeeeeea, 0.16, 0.04, 0.003, 0.05, 1.2, 0.012); // braille label
   });
   kit.plane(m.glass, 0xbfd0d8, glassToZ - z1, height - 0.12, x + 0.03, height / 2, (z1 + glassToZ) / 2, 0, -Math.PI / 2, "m", 0.14);
@@ -312,6 +312,8 @@ export interface Furniture {
   pcs: Mesh[];
   /** Invisible boxes around the monitors; `userData.deviceID` is the PC. */
   screens: Mesh[];
+  /** Where the picture of every PC goes: the middle of the screen of its monitor, by device id. */
+  pictures: Map<string, Matrix4>;
   /** Invisible: the face of the panel on each desk (`userData.panelOf` = desk id) and the box around it (`userData.panelBoxOf`). */
   panels: Mesh[];
   /** Solid things a ray from the eye must not pass through to reach a PC. */
@@ -323,6 +325,7 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   const rand = random(99);
   const pcs: Mesh[] = [];
   const screens: Mesh[] = [];
+  const pictures = new Map<string, Matrix4>();
   const panels: Mesh[] = [];
   const screen = bag.add(new BoxGeometry(monitorSize.w + 0.01, monitorSize.h + 0.01, 0.12));
   const body = bag.add(new MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.55, metalness: 0.2 }));
@@ -334,9 +337,9 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   const hitBox = bag.add(new BoxGeometry(boxW + 0.004, boxH + 0.004, faceZ - back - 0.004));
   desks.forEach((desk, i) => {
     const turn = desk.facing === 1 ? 0 : Math.PI;
+    let monitors: Matrix4[] = [];
     kit.at(desk.x, 0, desk.z, turn, () => {
-      if (desk.teacher) teacherDesk(kit, m);
-      else studentDesk(kit, m, rand);
+      monitors = desk.teacher ? teacherDesk(kit, m) : studentDesk(kit, m, rand);
       panelBox(kit, m);
       const v = (px: number) => 1 - (i + px / panelRow) / desks.length;
       kit.plane(faces, colors.white, w, h, 0, deskSize.h + boxH / 2, faceZ, -tilt, 0, [0, v(deskPanelFace.height), 1, v(0)]);
@@ -354,9 +357,10 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
     };
     hit(hitFace, deskSize.h + boxH / 2, faceZ, -tilt, { panelOf: desk.id });
     hit(hitBox, deskSize.h + boxH / 2, (faceZ + back) / 2 - 0.006, 0, { panelBoxOf: desk.id });
-    for (const seat of desk.seats) {
+    for (const [n, seat] of desk.seats.entries()) {
       const device = seat.deviceID ? devices.get(seat.deviceID) : undefined;
       if (!device) continue;
+      if (monitors[n]) pictures.set(device.id, monitors[n]);
       pcs.push(pcMesh(device, desk, seat, body, bag, anisotropy, kit, m));
       // The PC hangs under the desk top, out of sight from the chair: aiming at its monitor means the PC.
       const target = new Mesh(screen);
@@ -368,7 +372,7 @@ export function buildFurniture(project: Project, devices: Map<string, Device>, p
   });
   // The occluders include the desk tops; cables and the picture of the panels never block the pointer.
   const meshes = kit.build(parent, bag);
-  return { pcs, screens, panels, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.screen || mesh.material === m.desktop) };
+  return { pcs, screens, pictures, panels, occluders: meshes.filter((mesh) => mesh.material === m.satin || mesh.material === m.matte || mesh.material === m.screen || mesh.material === m.monitorOff) };
 }
 
 /** Depth of the taped label on the lid of the panel box, in metres and in pixels of the picture. */
@@ -481,13 +485,15 @@ function monitorCables(kit: Kit, m: Materials, rand: () => number, x: number, si
   }
 }
 
-function studentDesk(kit: Kit, m: Materials, rand: () => number): void {
+/** Returns the screens of its monitors in the order of the seats. */
+function studentDesk(kit: Kit, m: Materials, rand: () => number): Matrix4[] {
   const { h } = deskSize;
+  const screens: Matrix4[] = [];
   deskTop(kit, m);
   cablesToFloor(kit, m, rand);
   for (const s of [-1, 1]) {
     const x = s * monitorOffsetX.student;
-    monitor(kit, m, x, h, monitorZ, -s * 0.05 + (rand() - 0.5) * 0.1);
+    screens.push(monitor(kit, m, x, h, monitorZ, -s * 0.05 + (rand() - 0.5) * 0.1));
     floorShadow(kit, m, x, monitorZ + 0.04, 0.6, 0.42, 0.3, h + 0.001);
     keyboardAndMouse(kit, m, x - (s === 1 ? 0.09 : 0.02), h, 0.14 + rand() * 0.03, (rand() - 0.5) * 0.12);
     monitorCables(kit, m, rand, x, s);
@@ -497,10 +503,11 @@ function studentDesk(kit: Kit, m: Materials, rand: () => number): void {
   const left = [deskCableColors.yellow, deskCableColors.grey, deskCableColors.red];
   const n = 1 + Math.floor(rand() * 2);
   for (let i = 0; i < n; i++) coiledCord(kit, m, left[Math.floor(rand() * left.length)], (i === 0 ? -1 : 1) * (0.06 + rand() * 0.06), h, 0.27 + (rand() - 0.5) * 0.06, rand);
+  return screens;
 }
 
 /** Teacher's desk: closed panels toward the students and on the sides, one monitor, the phone, the blue chair. */
-function teacherDesk(kit: Kit, m: Materials): void {
+function teacherDesk(kit: Kit, m: Materials): Matrix4[] {
   const { w, d, h } = deskSize;
   const rand = random(7);
   const white = 0xf4f3f0;
@@ -515,7 +522,7 @@ function teacherDesk(kit: Kit, m: Materials): void {
   }
   cablesToFloor(kit, m, rand, 0.2); // behind the closed front
   const x = monitorOffsetX.teacher;
-  monitor(kit, m, x, h, monitorZ, -0.12);
+  const screen = monitor(kit, m, x, h, monitorZ, -0.12);
   floorShadow(kit, m, x, monitorZ + 0.04, 0.6, 0.42, 0.3, h + 0.001);
   keyboardAndMouse(kit, m, x - 0.2, h, 0.16, 0.05);
   monitorCables(kit, m, rand, x, 1);
@@ -527,6 +534,7 @@ function teacherDesk(kit: Kit, m: Materials): void {
   for (const [i, c] of [0xc0301f, 0x1d4e9e].entries()) kit.bar(m.satin, c, [-0.42 + i * 0.03, h + 0.006, -0.08], [-0.5 + i * 0.05, h + 0.006, 0], 0.0045, 6);
   officeChair(kit, m, 0.05, 0.72, 0.5);
   floorShadow(kit, m, 0, 0, w + 0.3, d + 0.3, 0.5);
+  return [screen];
 }
 
 /** A PC hanging under the desk: the front looks to the seat, at the back are the ports with blue cables. */
@@ -625,13 +633,13 @@ function pcCanvas(hostname: string): HTMLCanvasElement {
   });
 }
 
-/** Frame of the door to 7.09 and its open white leaf (it stands in 7.09 beside the cabinets). */
-export function doorToRackRoom(kit: Kit, m: Materials, leaf: { minX: number; maxX: number; minZ: number; maxZ: number }, midZ: number): void {
+/** Frame and threshold of the door to 7.09; its leaf moves (fixtures-mesh.ts). */
+export function doorwayToRackRoom(kit: Kit, m: Materials, midZ: number): void {
   const { centerX, width, height } = doorBetween;
   kit.plane(m.satin, 0xb9b6b0, width + 0.04, midZ * 2 - roomSize.width * 2, centerX, 0.001, midZ, -Math.PI / 2); // threshold
   doorFrame(kit, m.satin, 0xe6e5e0, centerX, midZ, width, height);
-  kit.box(m.satin, 0xefeeea, leaf.maxX - leaf.minX, height - 0.03, leaf.maxZ - leaf.minZ, (leaf.minX + leaf.maxX) / 2, height / 2 - 0.005, (leaf.minZ + leaf.maxZ) / 2);
-  for (const out of [-1, 1] as const) {
-    kit.at(out === 1 ? leaf.maxX : leaf.minX, 0, leaf.minZ + 0.07, Math.PI / 2, () => lever(kit, m, 0, 0, -1, out));
-  }
+  // The stop behind the closed leaf: no light through the gaps.
+  const stop = doorLeaf.hinge.z - doorLeaf.back + 0.0095;
+  for (const s of [-1, 1]) kit.box(m.satin, 0xe6e5e0, 0.03, height, 0.02, centerX + s * (width / 2 - 0.02), height / 2, stop);
+  kit.box(m.satin, 0xe6e5e0, width, 0.036, 0.02, centerX, height - 0.018, stop);
 }

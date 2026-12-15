@@ -2,13 +2,16 @@
 // Positions are read from the meshes of the devices and of the panels on the desks, so nothing here knows the layout.
 
 import {
+  AdditiveBlending,
   type Camera,
+  CanvasTexture,
   Frustum,
   BoxGeometry,
   CatmullRomCurve3,
   Color,
   Group,
   InstancedMesh,
+  type Material,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -27,6 +30,7 @@ import { ledOn } from "./led";
 import { deskPlacements, rackPlacements } from "./layout";
 import { isBackPort } from "./port-info";
 import { deskPanelFace, faceOf, rectOnFace } from "./port-pick";
+import { paint } from "./materials";
 import type { DeviceMeshInfo } from "./rack-mesh";
 import type { RoomScene } from "./scene";
 
@@ -58,6 +62,19 @@ interface Spot extends Anchor {
 
 const forward = new Vector3(0, 0, 1);
 
+/** The glow against its light: 4.5 cm wide, round, a little closer to the eye. */
+const glowShape = new Matrix4().makeScale(6, 16, 1).setPosition(0, 0, 0.001);
+function glowTexture(): CanvasTexture {
+  return new CanvasTexture(paint(64, 64, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    for (let i = 0; i <= 8; i++) g.addColorStop(i / 8, `rgba(255,255,255,${(1 - i / 8) ** 3})`);
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }));
+}
+
 export class CablesLayer {
   readonly group = new Group();
   private readonly bag = new Bag();
@@ -68,16 +85,20 @@ export class CablesLayer {
   private readonly unit = this.bag.add(new PlaneGeometry(1, 1));
   private readonly lightMaterial = this.bag.add(new MeshBasicMaterial({ color: 0xffffff, toneMapped: false }));
   private lights: InstancedMesh | null = null;
+  /** Soft glow around the lights, seen only in the dark. */
+  private readonly glowMaterial = this.bag.add(new MeshBasicMaterial({ map: this.bag.add(glowTexture()), blending: AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }));
+  private glow: InstancedMesh | null = null;
   /** The lights of running links; both ends of a cable share the seed, they see the same traffic. */
   private blinking: { index: number; seed: number; at: Vector3; on: boolean }[] = [];
   private readonly aimMarker = this.marker(0x39d5ff);
   private readonly pendingMarker = this.marker(0x35ff6a);
-  private readonly started = new Mesh(new TubeGeometry(new CatmullRomCurve3([new Vector3(), new Vector3(0, 1, 0)]), 1), this.material(0xffffff));
+  private readonly started = new Mesh<TubeGeometry, Material>(new TubeGeometry(new CatmullRomCurve3([new Vector3(), new Vector3(0, 1, 0)]), 1));
 
   constructor(private readonly room: RoomScene) {
     this.started.visible = false;
     this.started.frustumCulled = false;
     this.group.add(this.started, this.aimMarker, this.pendingMarker);
+    room.lamps.add(this.plugMaterial);
     room.scene.add(this.group);
   }
 
@@ -90,7 +111,7 @@ export class CablesLayer {
 
   private material(color: number): MeshStandardMaterial {
     let material = this.materials.get(color);
-    if (!material) this.materials.set(color, (material = this.bag.add(new MeshStandardMaterial({ color, roughness: 0.55 }))));
+    if (!material) this.materials.set(color, (material = this.room.lamps.add(this.bag.add(new MeshStandardMaterial({ color, roughness: 0.55 })))));
     return material;
   }
 
@@ -158,16 +179,28 @@ export class CablesLayer {
       this.cords.set(link.id, { key, ...this.cord(a, b, link.id, this.material(cordColor(link.cableType, link.id))) });
     }
     for (const id of [...this.cords.keys()]) if (!seen.has(id)) this.drop(id);
-    this.lights?.removeFromParent();
-    this.lights?.dispose();
-    this.lights = null;
+    for (const mesh of [this.lights, this.glow]) {
+      mesh?.removeFromParent();
+      mesh?.dispose();
+    }
+    this.lights = this.glow = null;
     if (lit.length === 0) return;
     this.lights = new InstancedMesh(this.unit, this.lightMaterial, lit.length);
+    this.glow = new InstancedMesh(this.unit, this.glowMaterial, lit.length);
+    this.glow.visible = false;
     lit.forEach((matrix, i) => {
       this.lights!.setMatrixAt(i, matrix);
       this.lights!.setColorAt(i, colors[i]);
+      this.glow!.setMatrixAt(i, matrix.multiply(glowShape));
     });
-    this.group.add(this.lights);
+    this.glow.instanceColor = this.lights.instanceColor; // they blink together
+    this.group.add(this.lights, this.glow);
+  }
+
+  /** How dark it is around the racks (0...1). */
+  setDark(dark: number): void {
+    if (this.glow) this.glow.visible = dark > 0;
+    this.glowMaterial.opacity = dark * 0.5;
   }
 
   /** Traffic on the lights near the camera; true when one changed and the picture has to be drawn again. */
@@ -240,6 +273,7 @@ export class CablesLayer {
   dispose(): void {
     for (const id of [...this.cords.keys()]) this.drop(id);
     this.lights?.dispose();
+    this.glow?.dispose();
     this.started.geometry.dispose();
     this.bag.dispose();
     this.group.removeFromParent();

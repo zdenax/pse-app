@@ -12,6 +12,7 @@ import {
   LineLoop,
   Scene,
   Vector3,
+  type Matrix4,
   type Mesh,
   type Intersection,
   type Object3D,
@@ -23,11 +24,13 @@ import { unitHeight } from "../core/rack";
 import { Bag } from "./bag";
 import { topExtent } from "./cable-path";
 import { buildClassroom, buildFurniture } from "./classroom-mesh";
+import { FixturesLayer } from "./fixtures-mesh";
 import { Kit } from "./kit";
 import { classroom, deskPlacements, rackPlacements } from "./layout";
 import { createMaterials, createSurroundings, type Materials } from "./materials";
 import { buildDeviceMesh, buildRackFrames, buildRackPapers, createRackAssets, faceMaterial, type DeviceMeshInfo, type RackAssets } from "./rack-mesh";
 import { buildRackRoom, rackTopThings } from "./rack-room-mesh";
+import { RoomLight } from "./room-light";
 import { backdrop } from "./shell";
 
 export class RoomScene {
@@ -40,6 +43,11 @@ export class RoomScene {
   private readonly racks = new Group();
   private readonly byID = new Map<string, Mesh>();
   private readonly furniture = new Group();
+  /** Switches, doors and windows; `lamps` dims what is drawn in a room with the lamps off. */
+  readonly fixtures: FixturesLayer;
+  readonly lamps: RoomLight;
+  /** The middle of the screen of every PC, by device id (a new map after each rebuild). */
+  pictures: ReadonlyMap<string, Matrix4> = new Map();
   /** The face of the panel on every desk, by desk id. */
   readonly deskPanels = new Map<string, Mesh>();
   private readonly hoverOutline: LineLoop;
@@ -61,7 +69,11 @@ export class RoomScene {
       ...buildRackRoom(this.scene, this.materials, this.shell),
       ...buildClassroom(this.scene, this.materials, this.shell, anisotropy),
     ];
+    this.lamps = new RoomLight(this.materials.lamp);
+    this.fixtures = new FixturesLayer(this.scene, this.materials, this.shell, this.lamps);
+    this.wallOccluders.push(...this.fixtures.occluders);
     this.light();
+    this.lamps.addAll(this.scene);
     this.scene.add(this.racks, this.devices, this.furniture);
     // A unit rectangle in the plane of the device front; scaled to the face when shown.
     const rect = this.shell.add(new BufferGeometry());
@@ -112,6 +124,7 @@ export class RoomScene {
     this.occluders = [];
     this.byID.clear();
     this.deskPanels.clear();
+    this.pictures = new Map();
     this.hoverID = null;
     if (room) {
       const placements = rackPlacements(room);
@@ -142,16 +155,18 @@ export class RoomScene {
           this.byID.set(device.id, mesh);
         }
       }
-      const { pcs, screens, panels, occluders } = buildFurniture(project, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
+      const { pcs, screens, pictures, panels, occluders } = buildFurniture(project, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
       for (const pc of pcs) {
         this.devices.add(pc);
         this.byID.set((pc.userData as DeviceMeshInfo).deviceID, pc);
       }
+      this.pictures = pictures;
       if (screens.length) this.devices.add(...screens);
       if (panels.length) this.devices.add(...panels);
       for (const panel of panels) if (panel.userData.panelOf) this.deskPanels.set(panel.userData.panelOf as string, panel);
       this.occluders.push(...occluders);
     }
+    this.lamps.addAll(this.scene);
     this.applyOutlines();
     return true;
   }
@@ -178,9 +193,9 @@ export class RoomScene {
     return this.byID.get(id);
   }
 
-  /** Nearest hit of the ray on a device or the panel of a desk (`userData` tells which), or null when a wall or a desk top hides it. */
-  pick(raycaster: Raycaster): Intersection | null {
-    const hit = raycaster.intersectObjects(this.devices.children, false)[0];
+  /** Nearest hit of the ray on a device, the panel of a desk or a fixture (`userData` tells which), or null when a wall or a desk top hides it. */
+  pick(raycaster: Raycaster, targets: Object3D[] = [...this.devices.children, ...this.fixtures.hits]): Intersection | null {
+    const hit = raycaster.intersectObjects(targets, false)[0];
     return hit && hit.distance < this.blockedAt(raycaster) ? hit : null;
   }
 
@@ -206,6 +221,7 @@ export class RoomScene {
   }
 
   dispose(): void {
+    this.fixtures.dispose();
     this.dynamic.dispose();
     this.shell.dispose();
     this.devices.clear();

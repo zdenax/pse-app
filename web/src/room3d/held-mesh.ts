@@ -18,6 +18,8 @@ export class HeldLayer {
   private readonly deviceBag = new Bag();
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(50, 1, 0.05, 10);
+  private readonly ambient = new AmbientLight(0xffffff);
+  private readonly sun = new DirectionalLight(0xffffff);
   private readonly hands = new Group();
   private readonly fill = this.bag.add(new MeshBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false }));
   private readonly edge = this.bag.add(new MeshBasicMaterial());
@@ -25,10 +27,8 @@ export class HeldLayer {
   private shown: Device | null = null;
 
   constructor(private readonly anisotropy: number) {
-    this.scene.add(new AmbientLight(0xffffff, 1.4), this.hands);
-    const sun = new DirectionalLight(0xffffff, 1.6);
-    sun.position.set(0.3, 1, 1);
-    this.scene.add(sun);
+    this.sun.position.set(0.3, 1, 1);
+    this.scene.add(this.ambient, this.sun, this.hands);
     const unit = this.bag.add(new PlaneGeometry(1, 1));
     this.parts = [this.fill, this.edge, this.edge, this.edge, this.edge].map((material) => new Mesh(unit, material));
     this.ghost.add(...this.parts);
@@ -79,9 +79,11 @@ export class HeldLayer {
     this.ghost.rotation.y = p.facing === 1 ? 0 : Math.PI;
   }
 
-  /** Draws the held device over the finished picture. */
-  render(renderer: WebGLRenderer, aspect: number): void {
+  /** Draws the held device over the finished picture; `light` = how lit it is where the player stands (0...1). */
+  render(renderer: WebGLRenderer, aspect: number, light: number): void {
     if (!this.shown) return;
+    this.ambient.intensity = 1.4 * light;
+    this.sun.intensity = 1.6 * light;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     renderer.autoClear = false;

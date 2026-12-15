@@ -8,7 +8,7 @@ import { useObservable } from "../ui/store-context";
 import type { PcBackend, SerialPortInfo } from "./backend";
 import type { DesktopWindow, Frame, MenuItem } from "./desktop";
 import { PcIcon, type PcIconName } from "./icons";
-import { labPCScreen, type LabPC } from "./lab-pc-screen";
+import { apps, labPCScreen, type LabPC } from "./lab-pc-screen";
 import "./pc.css";
 
 export interface PcScreenProps {
@@ -98,14 +98,11 @@ export function PcScreen({ store, deviceID, onLeave, makeBackend }: PcScreenProp
 }
 
 export default PcScreen;
+// The 3D room loads this chunk once and paints its monitors with the same code.
+export { usedPCs } from "./lab-pc-screen";
+export { ScreenPicture } from "./screen-picture";
 
 // MARK: Desktop icons
-
-const apps: { name: string; icon: PcIconName; open: (pc: LabPC) => void }[] = [
-  { name: "PuTTY", icon: "putty", open: (pc) => pc.openPutty() },
-  { name: "Správce technologie Hyper-V", icon: "hyperv", open: (pc) => pc.openHyperV() },
-  { name: "Příkazový řádek", icon: "cmd", open: (pc) => pc.openCmd() },
-];
 
 function DesktopIcons({ pc }: { pc: LabPC }) {
   const [selected, select] = useState<string | null>(null);

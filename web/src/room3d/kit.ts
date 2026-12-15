@@ -48,7 +48,12 @@ export class Kit {
     this.frame = outer;
   }
 
-  box(m: Material, color: number, w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): void {
+  /** A point of the current local frame in the room, for a mesh that is not part of the kit. */
+  place(x: number, y: number, z: number): Matrix4 {
+    return this.frame.clone().multiply(new Matrix4().makeTranslation(x, y, z));
+  }
+
+  box(m: Material, color: number, w: number, h: number, d: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, alpha = 1): void {
     const g = new BoxGeometry(w, h, d);
     const uv = g.attributes.uv;
     const sizes: [number, number][] = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; // +x -x +y -y +z -z
@@ -56,7 +61,7 @@ export class Kit {
       const [su, sv] = sizes[Math.floor(i / 4)];
       uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
     }
-    this.add(m, color, g, x, y, z, rx, ry, rz);
+    this.add(m, color, g, x, y, z, rx, ry, rz, alpha);
   }
 
   /** A box with rounded edges (cushions, monitors, plastic covers). */

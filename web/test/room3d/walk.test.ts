@@ -8,6 +8,7 @@ import {
   deskPlacements,
   deskSize,
   doorBetween,
+  doorBoxes,
   electroDoor,
   deskPanel,
   monitorSize,
@@ -98,6 +99,20 @@ describe("collisions", () => {
     let q = { x: 3, z: 1.5 }; // far from the door
     for (let i = 0; i < 100; i++) q = walkStep(q, { ...noKeys, forward: true }, Math.PI, 0.05, obstacles);
     expect(q.z).toBeLessThan(roomSize.width);
+  });
+
+  test("the closed door is a wall from both sides, also for a run; nobody can step into a moving one", () => {
+    for (const state of ["closed", "moving"] as const) {
+      const boxes = walkObstacles(room, state);
+      for (const [z, yaw] of [[1.2, Math.PI], [3.6, 0]]) {
+        for (const x of [doorBetween.centerX - 0.15, doorBetween.centerX + 0.15]) {
+          let p = { x, z };
+          for (let i = 0; i < 100; i++) p = walkStep(p, { ...noKeys, forward: true, run: true }, yaw, 0.05, boxes);
+          expect(p.z < roomSize.width).toBe(z < roomSize.width);
+          expect(blocked(p, [doorBoxes.moving])).toBe(state === "closed" && z < roomSize.width);
+        }
+      }
+    }
   });
 
   test("a fast run cannot tunnel through a wall", () => {
