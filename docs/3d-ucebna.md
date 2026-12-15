@@ -393,7 +393,7 @@ Vše, co hráč ve 3D udělá, je obyčejná úprava projektu přes store (`setR
 | klik | podle toho, na co hráč míří: port = začít / dokončit kabel, počítač nebo panel stolu mimo port = seznam portů (zvětšený), skříň se zařízením v ruce = vložit, jinak vybrat |
 | F | vzít zařízení / vložit ho do skříně nebo odložit na ni |
 | X | odpojit kabel z portu nebo zásuvky; se zařízením v ruce ho odloží do skladu |
-| C | konzole zaměřeného zařízení |
+| C | konzole zaměřeného zařízení; u počítače jeho obrazovka (viz `3d-obrazovka-pc.md`) |
 | Tab nebo I | sklad (Tab jen když je hráč ve scéně, jinak patří stránce) |
 | Z (nebo Esc) | o krok zpět, jeden stisk = jeden krok: zavřít sklad nebo seznam portů, jinak zrušit rozdělaný kabel, jinak pustit myš; zařízení v ruce zůstane |
 | pravé tlačítko | zrušit rozdělaný kabel, nebo odložit zařízení z ruky do skladu |

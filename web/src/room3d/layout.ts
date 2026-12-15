@@ -83,7 +83,6 @@ export const sink: Aabb = { id: "sink", minX: 7.2, maxX: 7.8, minZ: 2.8, maxZ: 3
 
 export interface SeatPlacement {
   deviceID?: string;
-  outlet?: string;
   /** Centre line of the seat (monitor, keyboard, chair). */
   x: number;
   /** Centre of the PC under the desk. */

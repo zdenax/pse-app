@@ -521,12 +521,11 @@ function pcMesh(device: Device, desk: DeskPlacement, seat: SeatPlacement, body: 
   const z = seat.pcZ;
   mesh.position.set(seat.pcX, y, z);
   mesh.rotation.y = desk.facing === 1 ? 0 : Math.PI;
-  const outlet = seat.outlet ? `, zásuvka ${seat.outlet}` : "";
   const info: DeviceMeshInfo = {
     deviceID: device.id,
     hostname: device.hostname,
     model: `${device.vendor} ${device.model}`.trim(),
-    location: `${desk.teacher ? "katedra" : `stůl ${desk.id}`}, ${desk.boxID}${outlet}`,
+    location: `${desk.teacher ? "katedra" : `stůl ${desk.id}`}, ${desk.boxID}`,
     rackID: desk.boxID,
     u: 0,
     sizeU: 0,

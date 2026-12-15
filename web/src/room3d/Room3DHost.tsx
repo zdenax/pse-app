@@ -637,6 +637,9 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     };
   }, [store, app, livePorts, portStates]);
 
+  // The keys work right after switching to 3D, without a click into the picture first.
+  useEffect(() => containerRef.current!.focus({ preventScroll: true }), []);
+
   const controls = () => controlsRef.current!;
   return (
     <div ref={containerRef} className="room3d-host" tabIndex={-1}>

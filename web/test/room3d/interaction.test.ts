@@ -335,6 +335,7 @@ test("hints name only what can be done now", () => {
   expect(keys(null)).toEqual(["sklad"]);
   expect(keys({ kind: "device", deviceID: id("IDF70.1-SW1") })).toEqual(["vzít", "konzole", "sklad"]);
   expect(keys({ kind: "device", deviceID: id("IDF70.1-PP") }, false)).toEqual(["vzít", "sklad"]);
+  expect(keys({ kind: "pc", deviceID: id("PC11") })).toEqual(["porty počítače", "sednout k počítači", "sklad"]);
   const port = ref(store, "IDF70.1-SW1", "Fa0/1");
   expect(keys({ kind: "port", ref: port })).toEqual(["začít kabel", "vzít", "konzole", "sklad"]);
   hands.clickPort(port);

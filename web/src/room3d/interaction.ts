@@ -316,7 +316,7 @@ export function hintsFor(project: Project, hands: Interaction, target: Target | 
   const deviceID = target?.kind === "port" ? target.ref.deviceID : target?.kind === "device" || target?.kind === "pc" ? target.deviceID : null;
   if (deviceID) {
     if (target?.kind !== "pc") hints.push({ key: "F", label: "vzít", action: "grab" });
-    if (hasConsole(deviceID)) hints.push({ key: "C", label: "konzole", action: "console" });
+    if (hasConsole(deviceID)) hints.push({ key: "C", label: target?.kind === "pc" ? "sednout k počítači" : "konzole", action: "console" });
   }
   hints.push({ key: "Tab", label: "sklad", action: "storage" });
   return hints;
