@@ -20,7 +20,8 @@ Odkazy jsou `soubor:řádek` v `web/` (pokud není uvedeno jinak). Repo nemá `g
   tedy nespojí; panel je slepá ulička.
 - Jeden port = jeden kabel: `store.connect` odmítne obsazený port (`src/core/store.ts:669-670`,
   `portInUse`) a oba konce na jednom zařízení (`:668`, `sameDevice`). „Dva linky přes jeden port“
-  nejde. Proto potřebujeme zadní stranu.
+  nejde. Proto potřebujeme zadní stranu. (Kabel oběma konci v jednom průchozím panelu je od té doby povolený,
+  viz Zapojení učebny.)
 - CDP/LLDP: `cabledNeighbors` panel záměrně přeskakuje (`src/cli/ios-show.ts:509`), takže
   switch za panelem sousedy nevidí. Konzole panelu není (`src/cli/session.ts:80`).
 - Testy panel simulují jen přes katalog (`test/core/support.ts:52`); chování průchodu nehlídá nic.
@@ -124,7 +125,7 @@ export const unitHeightByCategory = { /* výchozí */ "patch panel": 1, switch: 
 export function unitHeight(d: { templateID: string; category: DeviceCategory }): number
 ```
 
-  `hyperv-host` (PC) nepatří do racku, jen na stůl; ve slotu ho `validate` odmítne.
+  PC (`lab-pc`, dřív `hyperv-host`) nepatří do racku, jen na stůl; ve slotu ho `validate` odmítne.
   Přesnost výšek (3750-48PS a 3560 jsou 1U) je z výrobců, ověřit u jiných modelů.
 
 ### 6. Katalog pro základ skříně a stoly
@@ -136,10 +137,10 @@ export function unitHeight(d: { templateID: string; category: DeviceCategory }):
 | switch pro VM | `hp-procurve-2524` (24 + 2 mini-GBIC + Console) | 27 |
 | Switch 1–3 | `cisco-catalyst-2960-24` (24 Fa + 2 Gi + Console) | 27 |
 | Cisco 2811 ×3 | `cisco-2811` (2 Fa, HWIC/NME jen prázdné pozice, Console, Aux) | 4 |
-| PC na stole | `hyperv-host` (NIC Internet, NIC Rack, 2 vSwitch porty, kategorie `server`) | 4 |
+| PC na stole | `lab-pc` (web-only, `core/lab-pc.ts`: COM1, COM2, LAN1, LAN2 + virtuální přepínače, kategorie `server`) | 4 + 16 vnitřních |
 
-Všech 6 šablon v katalogu je; je nutné jen `-2s` panel. Vlastní VM v PC (Hyper-V vSwitch) je
-`hyperv-vswitch`. Na 6 skříní: 6 panelů, 6 switchů VM, 18× 2960, 18× 2811, 104 PC = ~152 zařízení.
+V `devices.json` není panel `-2s` a PC `lab-pc`. Routery jsou v 70.5 a 70.6 `cisco-isr-4321`. Na 6 skříní: 7 panelů,
+6 switchů VM, 18× 2960, 12× 2811, 6× ISR 4321 a 13 PC = 62 zařízení.
 Výkon 2D plátna při tolika zařízeních ověřit už ve fázi 1 (`Načíst učebnu` = jedna undo skupina).
 
 ### Datový model (`web/src/core/rack.ts`)
@@ -166,10 +167,11 @@ export interface Rack {
   top: string[];                    // volná zařízení na vrchu skříně (deviceID)
 }
 export interface RackSlot { u: number; deviceID: string }   // u = 1 nahoře; výška z unitHeight()
-export interface FloorBox { id: string; outlets: string[] }  // "PK1", ["70.01", …]
-export interface Desk { id: string; x: number; z: number; rotation: number;
-                        seats: { outlet?: string; deviceID?: string }[] }
-export interface OutletMapping { outlet: string; rackID: string; panelPort: number; estimate: boolean }
+export interface FloorBox { id: string; outlets: string[] }  // "PK1", ["70.001", …]
+export interface Desk { id: string; x: number; z: number; rotation: number; seats: Seat[] }
+export interface Seat { outlet?: string; deviceID?: string; vms?: string[] }   // vms = virtuální počítače toho PC
+export interface OutletMapping { outlet: string; rackID: string; panelPort: number; estimate: boolean;
+                                 panelDeviceID?: string }  // jen zásuvky druhého panelu skříně
 
 export const unitHeight: (d: { templateID: string; category: DeviceCategory }) => number;
 export function validateRoom(room: LabRoom, deviceIDs: ReadonlySet<string>,
@@ -181,7 +183,7 @@ export function takeFromRack(room: LabRoom, deviceID: string): LabRoom;   // →
 
 Funkce jsou čisté (vrací nový `LabRoom`), zápis do projektu přes `store.setRoom` uvnitř
 `beginUndoGroup`. `deviceID` zařízení, které je v projektu, ale ve slotu není, = `spares`.
-`panelPort` je číslo portu N (přední i zadní). Zásuvka → PC kabel = `Link` PC(NIC Rack) ↔
+`panelPort` je číslo portu N (přední i zadní). Zásuvka → PC kabel = `Link` PC(LAN2) ↔
 zadní port panelu N; patch kabel = `Link` přední port N ↔ switch.
 
 ### Soubory fází
@@ -215,7 +217,7 @@ zadní port panelu N; patch kabel = `Link` přední port N ↔ switch.
 4. Smí Swift app při uložení zahodit pole `room`, nebo má dostat stejnou podporu?
 5. Kolik zařízení smí „Načíst učebnu 7.07“ vytvořit najednou (152) — nemá se základ vytvářet
    líně (jen zobrazené skříně)?
-6. Hyper-V PC: jeden `hyperv-host` na místo, nebo i `hyperv-vswitch` VM jako zařízení?
+6. Hyper-V PC: vyřešeno, viz Virtuální počítače v kapitole Zapojení učebny.
 
 ## Fáze 1a: implementace (data, preset, průchozí panel)
 
@@ -232,19 +234,20 @@ Bez nové závislosti; 3D scéna a přepínač až ve fázi 1b.
   v konstruktoru `NetworkSimulator`. Platí tedy pro ping, traceroute i animaci.
 - Rozpoznání dvoustranného panelu: kategorie `patch panel`, skupina 0 a skupina 1 stejně velké,
   port N skupiny 0 ↔ port N skupiny 1 (podle pořadí, ne podle názvu). Starý panel (1 skupina) se nemění.
-- `validateRoom` neodmítá PC ve skříni (`hyperv-host` má kategorii `server`, výška 2 U); kontrola
+- `validateRoom` neodmítá PC ve skříni (`lab-pc` má kategorii `server`, výška 2 U); kontrola
   „co patří do racku“ přijde s vyndáváním ve fázi 3.
 - `repairProject` zatím slotům/spares s neexistujícím `deviceID` nesahá (`validateRoom` je ale hlásí).
   Swift `room` při uložení zahodí (jak bylo v návrhu).
 
 ### Zásuvka v simulaci
 
-Zásuvka není zařízení. Kabel PC → zásuvka se v projektu uloží jako `Link` PC (NIC Rack) → ZADNÍ port
+Zásuvka není zařízení. Kabel PC → zásuvka se v projektu uloží jako `Link` PC (LAN2) → ZADNÍ port
 panelu `B_N`, kde N = `OutletMapping.panelPort` zásuvky (zásuvka je jen 3D „zkratka“ k tomuto portu).
+Na panelu na stole vypadá stejný kabel jako propoj LAN2 → 101, viz Zapojení učebny.
 Patch kabel = `Link` přední port `F_N` → switch. `collapsePatchPanels` pak z dvojice udělá jeden
 link PC – switch. Řetěz přes víc panelů funguje; nekompletní dvojice = žádný link; stav linku:
 konec u PC z prvního kabelu, konec u switche z posledního; typ kabelu, poznámka, zpoždění a ztráta z prvního.
-Preset žádné linky nezakládá (kabeláž dělá hráč, fáze 4).
+Preset zakládá jen pevné konzole switchů na panel (18 linků); ostatní kabeláž dělá hráč.
 
 ### CDP / sousedé přes panel
 
@@ -253,17 +256,9 @@ přeskakuje: **přes panel se CDP nezobrazí vůbec nikdo** (ani PC, ani druhý 
 (panel je pasivní; v reálu CDP proudí skrz, ale PC/server CDP stejně nevysílá). Hlídá test
 `test/cli/patch-panels.test.ts`. Stavy portů (up/down) fungují, protože sousedem je panel.
 
-### Mapa zásuvek (odhad, `estimate: true`)
-
-Zásuvky 70.01–70.104 v číselném pořadí plní panely IDF70.1, 70.2, 70.4, 70.5 po 16 (porty B1–B16).
-Zbylých 40 zásuvek (70.65–70.104) je PROPLETENÝCH mezi IDF70.3 a IDF70.6 (skříně u okna):
-sudé pozice na 70.3, liché na 70.6, každá po 20 (B1–B20). Celé v `lab707OutletMap()`; oprava = změna
-jedné funkce. Typ switche pro VM (střídavě Netgear FS726T / HP ProCurve 2524) je také odhad,
-poznamenaný v poznámce zařízení. Výška skříní 22 U (`defaultRackHeightU`) je odhad.
-
 ### Rozmístění na 2D plátně
 
-Skříně jsou sloupce po 480 bodech (pořadí 70.6, 70.5, 70.4, 70.3, 70.2, 70.1), zařízení shora dolů po 130;
+Skříně jsou sloupce po 480 bodech (pořadí 70.1, 70.3, 70.5, 70.2, 70.4, 70.6), zařízení shora dolů po 130;
 pod nimi PC-UCITEL a 12 PC studentů ve dvou řadách po 6 (stejně jako řady stolů v učebně).
 
 ## Three.js (fáze 1b)
@@ -352,12 +347,14 @@ odečtené okem ±0,3 m. TV, tabule, katedra a řady stolů jsou v této toleran
 | Barvy, textury, světla | `materials.ts`, `light()` v `scene.ts`, expozice v `Room3DHost.tsx` |
 
 Stoly: katedra K1 (1 PC `PC-UCITEL`, krabice PK1) a S1–S6 po dvou místech (PK2–PK7, od oken k chodbě, přední řada
-první). Každé místo má vlastní PC (`PC01`–`PC12`) a vlastní zásuvku z krabice pod stolem. Celkem 13 PC, 61 zařízení.
-Projekt uložený se starším rozpracovaným presetem (14 stolů) je potřeba načíst znovu přes „Načíst učebnu 7.07“.
+první). Každé místo má vlastní PC (`PC01`–`PC12`) a vlastní zásuvku ze skupiny stolu. Celkem 13 PC, 62 zařízení.
+Projekt si veze vlastní místnost, takže starší uložený soubor dál funguje se starou mapou zásuvek, starými názvy
+a PC bez sériových portů. Nové zapojení dostane až po „Načíst učebnu 7.07“. Podlahové krabice ve skutečnosti zásuvky
+nemají (jsou na panelu na stole); `floorBoxes` v datech je teď prostě „skupina zásuvek stolu“.
 
 ### Co je odhad nebo chybí
 
-- Výška skříní 22 U, mapa zásuvek, hloubka zařízení (0,4 m), co přesně visí na tyčích a leží na skříních.
+- Výška skříní 22 U, hloubka zařízení (0,4 m), co přesně visí na tyčích a leží na skříních.
 - Dolní polovina skříní je prázdná, protože v projektu tam nic není (ve skutečnosti je plná).
 - Kabely na tyčích, na stolech a u PC, věci na skříních, PC periferie a obraz monitorů jsou dekorace, ne data projektu.
 - Dveře z 7.07 do chodby jsou na snímcích otevřené, tady zavřené (za nimi není kam jít).
@@ -418,14 +415,18 @@ sama (nedovolí-li to prohlížeč, stačí kliknout), po konzoli klikem do uče
 - Cílová pozice se přichytí na volné místo nejvýš o 1 U vedle, jinak je obrys červený a vložení se odmítne.
 - Na vrch skříně se míří těsně nad ni; zařízení tam leží na sobě (`Rack.top`) a štítek skříně stojí na nich.
 - Na počítač se míří i přes jeho monitor; samotné PC visí pod deskou a od židle není vidět.
+- Konzole switchů na panel vede za skříní: ve 3D se nekreslí, říká ji popisek portu F22–F24. Vyndáním switche se
+  odpojí (proto i „nezapojený“ switch chce druhé F) a na zadní port panelu ji ve 3D vrátit nejde: pomůže zpět,
+  2D schéma, nebo kabel z portu Console rovnou do předního portu.
 - Počítače na stolech se nepřenášejí. Sklad nabízí jen to, co patří do skříně (`isRackMountable`), a místo
   jednostranného patch panelu ten dvoustranný, kterým kabely procházejí.
 
 ### Kabel do zásuvky v datech
 
-Zásuvka není zařízení. Zapojit PC do zásuvky 70.17 znamená `Link` z portu PC do ZADNÍHO portu `B_N` patch panelu
-ve skříni, kam zásuvka podle `outletMap` vede (70.17 → IDF70.2, port 1 → `IDF70.2-PP B1`). Převod dělá
-`outletTarget` v `port-info.ts`, zpátky `outletBehind`. Panel skříně = nejvyšší dvoustranný; panel, který už vzadu
+Zásuvka není zařízení. Zapojit PC do zásuvky 70.101 znamená `Link` z portu PC do ZADNÍHO portu `B_N` patch panelu
+ve skříni, kam zásuvka podle `outletMap` vede (70.101 → IDF70.1, port 17 → `IDF70.1-PP B17`). Převod dělá
+`outletTarget` v `core/desk-panel.ts`, zpátky `outletBehind` v `port-info.ts`. Panel skříně = nejvyšší dvoustranný,
+který není druhým panelem (`panelDeviceID`); panel, který už vzadu
 kabely má, si roli nechá, i když se nad něj vloží další. Bez panelu zásuvka nikam nevede. Cesta PC → zásuvka →
 `F_N` → switch je v simulaci jeden link (`collapsePatchPanels`).
 
@@ -435,7 +436,7 @@ kabely má, si roli nechá, i když se nad něj vloží další. Bez panelu zás
 |---|---|
 | `interaction.ts` | ruce: vzít, vložit, kabel, sklad, nápověda; bez three a Reactu |
 | `port-pick.ts` | bod na čele ↔ port, bod na krabici ↔ zásuvka; počítá z `layoutFace` a ze stejných obdélníků, jaké se malují |
-| `port-info.ts` | kam port a zásuvka vedou, české popisky |
+| `port-info.ts` | české popisky portů a zásuvek |
 | `cable-path.ts` | trasa kabelu (bok skříně, přes tyč, po podlaze dveřmi), zásah skříně paprskem |
 | `cables-mesh.ts` | kabely, konektory, LED, značka portu; mění se jen kabel, kterému se změnil konec nebo typ |
 | `held-mesh.ts` | zařízení v ruce a obrys cíle |
@@ -445,10 +446,78 @@ Rozdělaný kabel je `store.pendingPort`, tedy stejný jako ve 2D. LED svítí z
 `NetworkSimulator.isLinkUp` (`cli/sim/live-ports.ts`), oranžově port blokovaný STP; patch panel LED nemá.
 Barva kabelu: řada podle typu, odstín podle id linku.
 
+## Zapojení učebny
+
+Zdroj: štítky ve skutečné učebně (`netsketch-3d-plan/MISTNOSTI.md`, oddíl ZAPOJENÍ). Data jsou v `core/lab-707.ts`.
+
+| Skříň | Stěna, od oken | Zásuvky na portech 5–20 | Switch pro VM | Routery R1–R3 |
+|---|---|---|---|---|
+| 70.1 | sever, 1. | PK7 = stůl S6, 70.089–104 | HP ProCurve 2524 | 2811 |
+| 70.3 | sever, 2. | PK6 = S5, 70.073–088 | Netgear FS726T | 2811 |
+| 70.5 | sever, 3. | PK5 = S4, 70.057–072 | Netgear FS726T | ISR 4321 |
+| 70.2 | jih, 1. | PK4 = S3, 70.041–056 | HP ProCurve 2524 | 2811 |
+| 70.4 | jih, 2. | PK3 = S2, 70.025–040 (**odhad**) | Netgear FS726T | 2811 |
+| 70.6 | jih, 3. | PK2 = S1, 70.009–024 (**odhad**) | Netgear FS726T | ISR 4321 |
+
+- **Panel `PP`:** 1–4 páteř školy (nezapojené), 5–20 zásuvky, 21 prázdný, 22 = konzole SW3, 23 = SW2, 24 = SW1 (pevné
+  linky `B24` ↔ `SW1 Console` atd.). V 70.6 je nahoře druhý panel `PP1`, porty 1–8 = 70.001–008 katedry (**odhad**).
+- **Switch pro VM:** porty 1–20 access, 21–26 trunk se všemi VLAN („All“). Základ = 2010 + 20 × (číslo skříně − 1); port 1–9
+  a 11–19 = základ + port, port 10 = základ, port 20 = základ + 10. Tedy v 70.1 je port 1 = VLAN 2011. Papíry visí na 70.1,
+  70.5 a 70.6, u ostatních je vzorec **odhad**. Uloženo běžně v `Port.vlan` (`access 2011`, `trunk`) a `Device.vlans`, takže to
+  simulace dodržuje a konzole switche ukáže i změní. Syntaxe té konzole je obecná (jako IOS), ne skutečné HP nebo Netgear.
+- **Panel na stole** není zařízení. Rozdělení 24 portů je **odhad**: 1–4 COM1, COM2, LAN1, LAN2 levého PC, 5–20 zásuvky,
+  21–24 totéž pro pravé PC. Katedra: 1–4 PC, 5–12 zásuvky.
+- **Kabel oběma konci v jednom panelu** (101 → 24) store povoluje jen u průchozího panelu. Swift tento stav nezná a při
+  otevření souboru takový kabel zahodí.
+
+### Konzole přes COM port
+
+COM1 na panelu stolu → 101, ve skříni 101 → 24 a PC má konzoli SW1. V datech jsou to linky `PC11 COM1` ↔ `IDF70.1-PP B17`,
+`F17` ↔ `F24` a pevný `B24` ↔ `SW1 Console`. Typ kabelu nerozhoduje. Sériová linka nepřenáší rámce a síťovému portu na druhém
+konci nerozsvítí LED. Výpisy stavu portů v konzoli (`show interfaces status`) dál vidí jen první kabel, tedy panel.
+
+### Virtuální počítače
+
+`lab-pc` má pro každou kartu vlastní virtuální přepínač (LAN1 = Internet, LAN2 = Rack) s 8 porty. VM je obyčejné zařízení
+zapojené do portu přepínače, tag je VLAN toho portu (`access 2011`). Bez tagu je VM ve stejné síti jako karta PC, s tagem
+odejdou rámce z karty tagované. Cesta VM s tagem 2011: LAN2 → zásuvka → panel → port 21–26 switche → port 1 bez tagu.
+Komu VM patří, drží `Seat.vms`; ve 2D stojí na kartě stolu. Starý `hyperv-host` zůstal bez simulace přepínačů.
+Privátní přepínač (jen mezi VM) není: VM na něj jde ve 2D zapojit přes `hyperv-vswitch`.
+
+### API pro 3D stoly a obrazovku PC
+
+Vše jsou funkce nad `Project` nebo store, bez three.js a Reactu. Chyby jsou `Error` s českou větou pro uživatele.
+
+```ts
+// core/desk-panel.ts
+deskPanelPorts(project, deskID): DeskPanelPort[]   // vždy 24 (neznámý stůl = [])
+// { port: 1..24, label: "70.101" | "COM1" | "", kind: "outlet" | "pc" | "empty", target?: PortRef }
+outletTarget(project, outlet): { mapping, ref: PortRef | null } | null
+
+// cli/sim/serial.ts
+serialPeer(project, comPort: PortRef): SerialPeer
+// { kind: "console" | "none" | "open" | "notConsole" | "com", at?: PortRef, message: string }   at chybí jen u "none"
+
+// core/lab-pc.ts
+vmTemplateIDs                                      // "generic-pc", "generic-server", "opnsense-vm"
+virtualMachines(project, hostID): { device, nics: { port, network: "internet" | "rack" | null, vlan: number | null }[] }[]
+addVirtualMachine(store, hostID, templateID, { network, vlan? }): Device    // zapojí první kartu
+connectVirtualNIC(store, { deviceID, portID }, { network, vlan? }): void    // další karty, změna sítě nebo tagu
+removeVirtualMachine(store, vmID): void
+```
+
+- Propoj na panelu stolu = `store.connect(a.target, b.target)`, ve 3D `hands.clickPort(target)`. Port se zásuvkou bez `target` nemá
+  ve skříni panel. Obsazenost portu: `linkAt(project, target)`.
+- Je-li `serialPeer(...).kind === "console"`, otevřete konzoli zařízení `at.deviceID` (`app.openConsole` nebo `CLISession`),
+  jinak ukažte `message`. Výsledek se mění s kabeláží, počítejte ho při každé změně projektu.
+- VM je pro konzoli běžné zařízení: `new CLISession(store, vm.id)`. `generic-pc` a `generic-server` mají příkazový řádek
+  Windows, `opnsense-vm` směruje a má obecnou konzoli. Samotné PC také (`ipconfig` ukáže jen LAN1 a LAN2).
+- Vytvoření, přepojení i smazání VM je po jednom kroku zpět.
+
 ## Skříně ve 2D
 
 Má-li projekt `room`, kreslí fyzický pohled místo volně ležících zařízení karty: 6 skříní ve dvou řadách podle
-stěn (70.6, 70.5, 70.4 a 70.3, 70.2, 70.1), pod nimi karta za každý stůl a případně karta „Inventář“ (`spares`).
+stěn (70.1, 70.3, 70.5 a 70.2, 70.4, 70.6), pod nimi karta za každý stůl (PC a jeho virtuální počítače) a případně karta „Inventář“ (`spares`).
 Projekt bez `room` se kreslí beze změny (hlídá test).
 
 - **Rozbalení a zabalení:** dvojklik na kartu, tlačítko se šipkou, Enter nebo mezerník na vybrané kartě (klik ji
