@@ -37,6 +37,7 @@ import {
   findBundle,
   findDevice,
   findLink,
+  isCableWithinDevice,
   findPort,
   formatInterfaceID,
   isPortUsed,
@@ -665,8 +666,8 @@ export class ProjectStore implements ProjectStoreAPI {
   /**
    * Plugs a cable between two ports. `cable` defaults to `activeCableType`.
    *
-   * Refuses with "unknownPort", "samePort", "sameDevice" (both ends on one device)
-   * or "portInUse" (a port takes one cable only). Connector and cable type are not checked.
+   * Refuses with "unknownPort", "samePort", "sameDevice" (both ends on one device, except
+   * a pass-through patch panel) or "portInUse" (a port takes one cable only). Connector and cable type are not checked.
    */
   connect(a: PortRef, b: PortRef, cable?: CableType): Link {
     const cableType = cable ?? this._activeCableType;
@@ -674,7 +675,7 @@ export class ProjectStore implements ProjectStoreAPI {
       if (!findPort(draft, a)) throw new EditError("unknownPort", { ref: a });
       if (!findPort(draft, b)) throw new EditError("unknownPort", { ref: b });
       if (sameRef(a, b)) throw new EditError("samePort");
-      if (a.deviceID === b.deviceID) throw new EditError("sameDevice");
+      if (isCableWithinDevice(draft, a, b)) throw new EditError("sameDevice");
       if (isPortUsed(draft, a)) throw new EditError("portInUse", { ref: a }, draft);
       if (isPortUsed(draft, b)) throw new EditError("portInUse", { ref: b }, draft);
       const link = makeLink(a, b, { cableType });

@@ -7,6 +7,8 @@
 //   untagged, trunks carry the allowed VLANs tagged and the native VLAN untagged. A cable joins
 //   what both ends carry; a shut-down port carries nothing. Routers, PCs and servers end the
 //   layer-2 domain at each port. Loops do no harm (no STP, no flooding: only reachability).
+//   The virtual switches of a lab PC (core/lab-pc.ts) bridge its virtual ports with its network
+//   card: untagged ones sit in the same domain as the card, tagged ones leave the card tagged.
 // - Layer 3: interface addresses, connected networks, static routes and default gateways.
 //   Routers and layer-3 switches forward packets; PCs, servers and layer-2 switches do not.
 //   A next hop must exist as an address in the layer-2 domain of the outgoing interface (ARP).
@@ -21,6 +23,7 @@
 // It reads only the Project (never the store); run-time state lives in sim/runtime.ts.
 
 import { collapsePatchPanels } from "./patch-panels";
+import { virtualPortTag, vSwitchCard } from "../../core/lab-pc";
 import type { Device, DeviceCategory, L3InterfaceID, Link, Port, Project } from "../../core/model";
 import { simFeatures } from "../features/sim-features";
 import { SwitchportConfig } from "../switchport";
@@ -328,7 +331,11 @@ export class NetworkSimulator {
     if (port.connector === "console" || port.adminDown) return result;
     if (this.downPorts.has(refKey(device.id, port.id))) return result;
     if (NetworkSimulator.isRouted(port, device)) {
-      result.set(untagged, portNode(device.id, port.id));
+      const card = vSwitchCard(device, port);
+      const tag = card && card !== port ? virtualPortTag(port) : null;
+      const inner = (vlan: number): Node => `bridge|${device.id}|${card!.id}|${vlan}`;
+      result.set(untagged, tag === null ? portNode(device.id, (card ?? port).id) : inner(tag));
+      if (card === port) for (const vlan of vlans) result.set(tagged(vlan), inner(vlan));
       return result;
     }
     const config = SwitchportConfig.parse(port.vlan) ?? new SwitchportConfig();
@@ -399,10 +406,11 @@ export class NetworkSimulator {
     return port ? { device, port, link } : null;
   }
 
-  /** True when the port has a cable whose far end is not shut down (nor down for a feature). */
+  /** True when the port has a cable whose far end is not shut down (nor down for a feature, nor a serial port). */
   isLinkUp(device: Device, port: Port): boolean {
     if (port.adminDown || this.downPorts.has(refKey(device.id, port.id))) return false;
     const peer = this.peer(device.id, port.id);
+    if (peer !== null && (peer.port.connector === "console") !== (port.connector === "console")) return false;
     return peer !== null && !peer.port.adminDown && !this.downPorts.has(refKey(peer.device.id, peer.port.id));
   }
 

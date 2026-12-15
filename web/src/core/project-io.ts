@@ -41,12 +41,13 @@ import type {
 } from "./model";
 import { projectFormatVersion } from "./model";
 import { cloneProtocols, isEmptyProtocols, readProtocols } from "./protocols";
-import type { Desk, FloorBox, LabRoom, OutletMapping, Rack } from "./rack";
+import type { Desk, FloorBox, LabRoom, OutletMapping, Rack, Seat } from "./rack";
 import { makePanelLayout, makePanelSection } from "./panel-layout";
 import {
   findBundle,
   findDevice,
   findLink,
+  isCableWithinDevice,
   findPort,
   formatInterfaceID,
   linkDevicePairKey,
@@ -141,11 +142,13 @@ const readDesk: Reader<Desk> = (value, path) => {
     rotation: optional(c, "rotation", path, readDouble) ?? 0,
     seats: optional(c, "seats", path, readArray((v, p) => {
       const s = readObject(v, p);
-      const seat: Desk["seats"][number] = {};
+      const seat: Seat = {};
       const outlet = optional(s, "outlet", p, readString);
       const deviceID = optional(s, "deviceID", p, readString);
       if (outlet !== undefined) seat.outlet = outlet;
       if (deviceID !== undefined) seat.deviceID = deviceID;
+      const vms = optional(s, "vms", p, readArray(readString));
+      if (vms !== undefined) seat.vms = vms;
       return seat;
     })) ?? [],
   };
@@ -153,10 +156,12 @@ const readDesk: Reader<Desk> = (value, path) => {
 
 const readOutletMapping: Reader<OutletMapping> = (value, path) => {
   const c = readObject(value, path);
+  const panelDeviceID = optional(c, "panelDeviceID", path, readString);
   return {
     outlet: required(c, "outlet", path, readString),
     rackID: required(c, "rackID", path, readString),
     panelPort: required(c, "panelPort", path, readInt),
+    ...(panelDeviceID !== undefined ? { panelDeviceID } : {}),
     estimate: optional(c, "estimate", path, readBool) ?? false,
   };
 };
@@ -427,7 +432,7 @@ export type ProjectIssue =
   | { kind: "duplicateID"; id: string }
   /** A link end points at a device or port that does not exist. */
   | { kind: "danglingPortRef"; linkID: string; end: LinkEnd }
-  /** Both ends of a link are on the same device. */
+  /** Both ends of a link are on the same device (and it is not a pass-through patch panel). */
   | { kind: "linkWithinDevice"; linkID: string }
   /** More than one link is plugged into the port. */
   | { kind: "portUsedTwice"; ref: PortRef }
@@ -476,7 +481,7 @@ export function validateProject(project: Project): ProjectIssue[] {
         usedPorts.add(refKey(ref));
       }
     }
-    if (link.a.deviceID === link.b.deviceID) issues.push({ kind: "linkWithinDevice", linkID: link.id });
+    if (isCableWithinDevice(project, link.a, link.b)) issues.push({ kind: "linkWithinDevice", linkID: link.id });
   }
 
   const membership = new Map<string, string>();
@@ -531,7 +536,7 @@ export function repairProject(project: Project): Project {
   const links = project.links.filter((link) => {
     if (
       ids.has(link.id) ||
-      link.a.deviceID === link.b.deviceID ||
+      isCableWithinDevice(partial, link.a, link.b) ||
       findPort(partial, link.a) === undefined ||
       findPort(partial, link.b) === undefined ||
       usedPorts.has(refKey(link.a)) ||

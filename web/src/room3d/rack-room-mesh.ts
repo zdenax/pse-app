@@ -148,13 +148,13 @@ function rodsAndCables(kit: Kit, m: Materials, rand: () => number): void {
   }
   const north = { y: rod.y, z: zN, out: 1 as const };
   const south = { y: rod.y, z: zS, out: -1 as const };
-  // North wall, from the window: a big mixed bundle, blue and black ones around 70.5, yellow and grey at 70.4.
+  // North wall, from the window: a big mixed bundle, blue and black ones around 70.3, yellow and grey at 70.5.
   cableBundle(kit, m, rand, { ...north, x: 1.5, count: 50, width: 0.32, drop: [0.4, 1.4], colors: [...mixed, 0xb92520, 0xb92520, 0xa5a49e] });
   cableBundle(kit, m, rand, { ...north, x: 2.5, count: 12, width: 0.14, drop: [1.35, 1.6], colors: blue, straight: true, radius: 0.0042, plug: 0x2b6cc4 });
   cableBundle(kit, m, rand, { ...north, x: 3.25, count: 8, width: 0.05, drop: [0.7, 1.2], colors: black, radius: 0.0045, plug: 0x131417 });
   cableBundle(kit, m, rand, { ...north, x: 3.42, count: 10, width: 0.11, drop: [1.35, 1.55], colors: blue, straight: true, radius: 0.0042, plug: 0x2b6cc4 });
   cableBundle(kit, m, rand, { ...north, x: 4.3, count: 54, width: 0.4, drop: [0.4, 1.25], colors: [0xd9b70f, 0xd9b70f, 0xd9b70f, 0xb0afa8, 0xb0afa8, 0x2d5fa8, 0x26282c, 0xb92520] });
-  // South wall: grey and mixed at 70.3, black power supplies at 70.2, mixed and blue toward 70.1.
+  // South wall: grey and mixed at 70.2, black power supplies at 70.4, mixed and blue toward 70.6.
   cableBundle(kit, m, rand, { ...south, x: 2.25, count: 54, width: 0.34, drop: [0.45, 1.35], colors: [...mixed, 0xbcbbb4, 0xa5a49e, 0x4a94c8] });
   cableBundle(kit, m, rand, { ...south, x: 3.04, count: 8, width: 0.12, drop: [0.9, 1.5], colors: black, radius: 0.005, plug: 0x131417 });
   for (let i = 0; i < 6; i++) kit.round(m.satin, 0x17181b, 0.045, 0.11, 0.032, 0.006, 2.98 + (i % 3) * 0.055, 1.72 - Math.floor(i / 3) * 0.1 - rand() * 0.04, zS - 0.045, 0, rand() - 0.5, (rand() - 0.5) * 0.3);
@@ -190,28 +190,28 @@ export function rackTopThings(kit: Kit, m: Materials, wall: "north" | "south", o
   const x = rackX(wall, order);
   const back = Math.PI; // south wall things look north
   switch (`${wall}${order}`) {
-    case "north0": // 70.6: flat cartons
+    case "north0": // 70.1: flat cartons
       carton(kit, m, x + 0.02, y, zn + 0.02, 0.5, 0.06, 0.44, 0.08, 0xa98457);
       carton(kit, m, x + 0.14, y + 0.06, zn - 0.08, 0.28, 0.05, 0.22, -0.2, 0xc9b48c);
       break;
-    case "north1": // 70.5: two old switches
+    case "north1": // 70.3: two old switches
       looseDevice(kit, m, x + 0.02, y, zn + 0.08, 0x6d7176, 0.05);
       looseDevice(kit, m, x - 0.01, y + 0.046, zn + 0.07, 0xd8d8d2, -0.04, 0.44, 0.06);
       break;
-    case "north2": // 70.4: a stack of dark routers
+    case "north2": // 70.5: a stack of dark routers
       for (let i = 0; i < 3; i++) looseDevice(kit, m, x + 0.02 * i, y + i * 0.05, zn + 0.06, [0x2b3845, 0x33414f, 0x26323d][i], (i - 1) * 0.06, 0.44, 0.047);
       break;
-    case "south0": // 70.3: a blue appliance and two switches
+    case "south0": // 70.2: a blue appliance and two switches
       looseDevice(kit, m, x, y, zs - 0.07, 0x1f86bd, back + 0.03, 0.46, 0.045);
       looseDevice(kit, m, x + 0.02, y + 0.048, zs - 0.06, 0xbfc0bc, back - 0.03);
       looseDevice(kit, m, x - 0.01, y + 0.094, zs - 0.07, 0xc9c9c4, back + 0.05);
       break;
-    case "south1": // 70.2: cartons
+    case "south1": // 70.4: cartons
       carton(kit, m, x - 0.1, y, zs + 0.02, 0.36, 0.12, 0.36, back + 0.05);
       carton(kit, m, x - 0.08, y + 0.12, zs + 0.03, 0.34, 0.14, 0.32, back - 0.04, 0xb9935c);
       carton(kit, m, x + 0.19, y, zs + 0.06, 0.16, 0.24, 0.26, back, 0xdfe0de);
       break;
-    case "south2": // 70.1: routers and a small carton
+    case "south2": // 70.6: routers and a small carton
       looseDevice(kit, m, x - 0.02, y, zs - 0.04, 0xa9adb1, back, 0.44, 0.088);
       looseDevice(kit, m, x + 0.02, y + 0.09, zs - 0.02, 0x3a4048, back + 0.1);
       carton(kit, m, x + 0.04, y + 0.135, zs + 0.02, 0.26, 0.07, 0.2, back - 0.2);
@@ -220,7 +220,7 @@ export function rackTopThings(kit: Kit, m: Materials, wall: "north" | "south", o
 }
 
 function looseThings(kit: Kit, m: Materials, rand: () => number): void {
-  // Four small boxes on the north cabinet between 70.6 and 70.5 (one blue, three black).
+  // Four small boxes on the north cabinet between 70.1 and 70.3 (one blue, three black).
   const t = counter.height;
   [1.62, 1.88, 2.1, 2.3].forEach((x, i) => {
     const w = i === 0 ? 0.26 : 0.17;
