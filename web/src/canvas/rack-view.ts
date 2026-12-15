@@ -7,7 +7,8 @@
 // from the file and the cards step aside for them.
 
 import type { Device, DeviceCategory, Project } from "../core/model";
-import { unitHeight } from "../core/rack";
+import { isRackMountable, unitHeight } from "../core/rack";
+import { freePlace } from "../core/rack-moves";
 import { czechPlural } from "../core/util";
 import { containsPoint, inset, intersects, maxX, maxY, union, type Point, type Rect, type Size } from "./geom";
 import { NodeGeometry, PanelGeometry, rackPanelGap, type RackSpot } from "./panel-geometry";
@@ -247,6 +248,44 @@ export function rackView(project: Project, expanded: ReadonlySet<string>, obstac
     }
   }
   return { cards, cardOf, spots };
+}
+
+/** Where a device dragged over a cabinet would go. */
+export interface RackDrop {
+  rackID: string;
+  /** First unit; null = there is no free place for it. */
+  u: number | null;
+  sizeU: number;
+  /** What to highlight: the units, or the whole card when it is full. */
+  rect: Rect;
+}
+
+/** The free place nearest to the pointer in the cabinet under it; null beside the cabinets and for what no rack holds. */
+export function rackDropAt(
+  project: Project,
+  cards: readonly RackCard[],
+  point: Point,
+  device: { id?: string; templateID: string; category: DeviceCategory },
+): RackDrop | null {
+  const card = cards.find(({ group, frame }) => group.kind === "rack" && containsPoint(frame, point));
+  if (!card || !isRackMountable(device)) return null;
+  const rows = card.units.flatMap(({ u, rect }) => (u === null ? [] : [{ u, rect, sizeU: card.group.items.find((item) => item.u === u)?.sizeU ?? 1 }]));
+  const aimed = rows.find((row) => point.y < maxY(row.rect));
+  const at = aimed ? aimed.u - 1 + Math.max(0, (point.y - aimed.rect.y) / aimed.rect.height) * aimed.sizeU : card.group.heightU;
+  const sizeU = unitHeight(device);
+  const rackID = card.group.title;
+  const u = freePlace(project, rackID, at, { id: device.id, sizeU });
+  const hit = u === null ? [] : rows.filter((row) => row.u < u + sizeU && row.u + row.sizeU > u);
+  return { rackID, u, sizeU, rect: hit.length > 0 ? hit.map((row) => row.rect).reduce(union) : card.frame };
+}
+
+/**
+ * How far right a device put down beside a cabinet moves, so that it does not push away the card it overlaps.
+ * Cards further right still step aside for it.
+ */
+export function shiftBesideCard(cards: readonly RackCard[], frame: Rect): number {
+  const hit = cards.find((card) => card.frame.x <= frame.x && intersects(inset(card.frame, -M.deskGap), frame));
+  return hit ? maxX(hit.frame) + M.deskGap + 1 - frame.x : 0;
 }
 
 /** "8 zařízení · 3 kabely". */

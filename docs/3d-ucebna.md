@@ -542,8 +542,13 @@ Projekt bez `room` se kreslí beze změny (hlídá test).
 
 - **Rozbalení a zabalení:** dvojklik na kartu, tlačítko se šipkou, Enter nebo mezerník na vybrané kartě (klik ji
   vybere, Tab přechází mezi kartami), kontextové menu, vlevo dole „Rozbalit vše“ a „Zabalit vše“. Rozbalená skříň
-  ukazuje zařízení podle U na stejně širokých panelech, volná U jako úzké řádky. S porty se pracuje jako dřív,
-  jen zařízení ve skříni nejde přetáhnout (místo určuje slot). Pozice v souboru se nemění.
+  ukazuje zařízení podle U na stejně širokých panelech, volná U jako úzké řádky. S porty se pracuje jako dřív.
+- **Přidání a přesun:** zařízení z palety, volné zařízení i zařízení z jiného slotu, skříně nebo inventáře se přetáhne
+  na skříň (i zabalenou). Zvýrazní se nejbližší volná U pod kurzorem, plná skříň odmítne. Zařízení ze skříně jde
+  vytáhnout i ven na plátno, uhne vedle karty. Kabely zůstávají zapojené (na rozdíl od 3D, kde se při vyndání odpojí),
+  pevný konzolový kabel vzadu se řídí skříní. Dvojklik v paletě při vybraném zařízení ve skříni přidá nové pod něj.
+  PC, AP a virtuální počítače do skříně nejdou. Společná pravidla s 3D jsou v `core/rack-moves.ts`. Pozice v logickém
+  pohledu se vložením do skříně nemění.
 - **Uspořádání:** karty tečou v řádcích. Rozbalená karta odsune zbytek řady doprava a další řady dolů, takže se
   karty z principu nepřekryjí. Vyhrazené místo by bylo skoro pořád prázdné a po načtení by se nic nedalo přečíst.
   Zařízením mimo místnost (z palety) se karty vyhnou doprava; během tažení zařízení stojí. Poznámky leží nad kartami.

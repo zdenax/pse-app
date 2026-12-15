@@ -7,9 +7,10 @@
 import type { Device, DeviceTemplate, PortRef, Project } from "../core/model";
 import { patchPanel2s } from "../core/lab-707";
 import { isVirtualPort } from "../core/lab-pc";
-import { backPorts, consoleWiring, isFixedConsoleLink } from "../core/desk-panel";
+import { isFixedConsoleLink } from "../core/desk-panel";
 import { linkAt, linksOfDevice, resolveRef } from "../core/project";
-import { freeSlots, isRackMountable, placeInRack, placeOnTop, takeFromRack, unitHeight, type LabRoom, type Rack } from "../core/rack";
+import { isRackMountable, nearestFreeSlot, placeOnTop, takeFromRack, unitHeight, type LabRoom, type Rack } from "../core/rack";
+import { heightsOf, liveRoom, putInRack } from "../core/rack-moves";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { errorMessage } from "../ui/app-model";
 import { plural } from "../ui/czech";
@@ -44,27 +45,6 @@ export function placeOf(room: LabRoom, deviceID: string): Place {
   return room.desks.some((desk) => desk.seats.some((seat) => seat.deviceID === deviceID || seat.vms?.includes(deviceID))) ? "desk" : "loose";
 }
 
-/** The room without devices that were deleted from the project meanwhile (e.g. in 2D). */
-export function liveRoom(project: Project): LabRoom | null {
-  const room = project.room;
-  if (!room) return null;
-  const ids = new Set(project.devices.map((device) => device.id));
-  return {
-    ...room,
-    racks: room.racks.map((rack) => ({
-      ...rack,
-      slots: rack.slots.filter((slot) => ids.has(slot.deviceID)),
-      top: rack.top.filter((id) => ids.has(id)),
-    })),
-    spares: room.spares.filter((id) => ids.has(id)),
-  };
-}
-
-const heights = (project: Project) => {
-  const byID = new Map(project.devices.map((device) => [device.id, unitHeight(device)]));
-  return (id: string) => byID.get(id) ?? 1;
-};
-
 /**
  * The unit where a device of `sizeU` goes when the player aims at height `at` (in units from the top
  * of unit 1, e.g. 2.5 = the middle of unit 3). Snaps to a free place at most one unit away; otherwise
@@ -72,13 +52,9 @@ const heights = (project: Project) => {
  */
 export function slotTarget(rack: Rack, at: number, sizeU: number, heightOf: (id: string) => number): { u: number; ok: boolean } {
   const clamp = (u: number) => Math.min(rack.heightU - sizeU + 1, Math.max(1, u));
-  const exact = at - sizeU / 2 + 1; // the first unit when the device is centred on the aim
-  const aimed = clamp(Math.round(exact));
-  const free = freeSlots(rack, heightOf)
-    .filter((run) => run.sizeU >= sizeU)
-    .map((run) => Math.min(run.u + run.sizeU - sizeU, Math.max(run.u, aimed)))
-    .sort((a, b) => Math.abs(a - exact) - Math.abs(b - exact))[0];
-  return free !== undefined && Math.abs(free - aimed) <= 1 ? { u: free, ok: true } : { u: aimed, ok: false };
+  const aimed = clamp(Math.round(at - sizeU / 2 + 1)); // the device is centred on the aim
+  const free = nearestFreeSlot(rack, at, sizeU, heightOf);
+  return free !== null && Math.abs(free - aimed) <= 1 ? { u: free, ok: true } : { u: aimed, ok: false };
 }
 
 /** Devices of the project that stand nowhere in the room and fit into a rack. */
@@ -126,7 +102,7 @@ export class Interaction {
     const rack = room?.racks.find((item) => item.id === rackID);
     if (!held || !rack) return null;
     const sizeU = unitHeight(held);
-    return { kind: "slot", rackID, sizeU, ...slotTarget(rack, at, sizeU, heights(this.store.project)) };
+    return { kind: "slot", rackID, sizeU, ...slotTarget(rack, at, sizeU, heightsOf(this.store.project)) };
   }
 
   /**
@@ -188,19 +164,13 @@ export class Interaction {
     const room = liveRoom(this.store.project);
     if (!held || !room) return refused("V ruce nic není.");
     if (target?.kind !== "slot" && target?.kind !== "top") return refused("Namiřte na volné místo ve skříni.");
-    const wired: string[] = [];
+    let wired: string[] = [];
     const outcome = this.step(() => {
       if (target.kind === "top") return this.store.setRoom(placeOnTop(room, target.rackID, held.id));
-      const next = placeInRack(room, target.rackID, target.u, held.id, unitHeight(held), heights(this.store.project));
-      this.store.setRoom(next);
-      const ids = backPorts(held).length > 0 ? next.racks.find((rack) => rack.id === target.rackID)!.slots.map((slot) => slot.deviceID) : [held.id];
-      for (const id of ids) {
-        const device = this.store.project.devices.find((item) => item.id === id);
-        const ends = device && consoleWiring(this.store.project, target.rackID, device);
-        if (!ends) continue;
-        this.store.connect(...ends, "console");
-        wired.push(`${device.hostname} na portu ${resolveRef(this.store.project, ends[0])!.port.name.slice(1)}`);
-      }
+      wired = putInRack(this.store, held.id, target.rackID, target.u).map(([panel, console]) => {
+        const at = (ref: PortRef) => resolveRef(this.store.project, ref)!;
+        return `${at(console).device.hostname} na portu ${at(panel).port.name.slice(1)}`;
+      });
     });
     if (!outcome.ok) return outcome;
     this._held = null;

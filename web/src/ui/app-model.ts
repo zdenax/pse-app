@@ -6,6 +6,8 @@ import type { DeviceEditorRequest } from "./device-editor-model";
 import type { Device, Point } from "../core/model";
 import { RackFolding } from "../canvas/rack-folding";
 import { rackView, spotBesideCards } from "../canvas/rack-view";
+import { isRackMountable, unitHeight } from "../core/rack";
+import { addToRack, freePlace, heightsOf, rackOf } from "../core/rack-moves";
 import { loadLab707 } from "../core/lab-707";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { ConsoleManager, type Area, type ConsoleBackend } from "./console-manager";
@@ -475,10 +477,26 @@ export class AppModel {
   /** Adds a device from the catalog at a free spot near the middle of the visible canvas. */
   addDevice(templateID: string): void {
     const point = this.spotFor(this.viewport.visibleCenter());
+    const place = this.placeBelowSelected(templateID);
     this.perform("Zařízení nelze přidat", () => {
-      const device = this.store.addDevice(templateID, point);
+      const device = place ? addToRack(this.store, templateID, place) : this.store.addDevice(templateID, point);
       this.store.selection = [{ kind: "device", id: device.id }];
     });
+  }
+
+  /** With one device of a cabinet selected, a new one goes to the nearest free place below it in the same cabinet. */
+  private placeBelowSelected(templateID: string): { rackID: string; u: number } | null {
+    const { project, selection, viewMode, catalog } = this.store;
+    const template = catalog.template(templateID);
+    const [item] = selection;
+    if (selection.length !== 1 || item.kind !== "device" || viewMode !== "physical" || !template) return null;
+    const added = { templateID, category: template.category };
+    const rack = rackOf(project, item.id);
+    const slot = rack?.slots.find(({ deviceID }) => deviceID === item.id);
+    if (!rack || !slot || !isRackMountable(added)) return null;
+    const sizeU = unitHeight(added);
+    const u = freePlace(project, rack.id, slot.u - 1 + heightsOf(project)(item.id) + sizeU / 2, { sizeU });
+    return u === null ? null : { rackID: rack.id, u };
   }
 
   /** Adds a text label near the middle of the visible canvas and selects it for editing. */

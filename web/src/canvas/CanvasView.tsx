@@ -29,7 +29,7 @@ import { cableStyle, cssColor, resolvePalette } from "./palette";
 import { PendingCable } from "./render/cables";
 import { DiagramLayers, diagramTextAttributes, type RenderOptions } from "./render/DiagramLayers";
 import { PacketLayer, StpMarkers } from "./render/packets";
-import { Banners, ContextMenu, DropGhost, EmptyHint, GridDots, InlineEditor, RubberBand, Tooltip } from "./render/overlays";
+import { Banners, ContextMenu, DropGhost, EmptyHint, GridDots, InlineEditor, RackDropMark, RubberBand, Tooltip } from "./render/overlays";
 import { SceneCache } from "./scene";
 import { CanvasStrings, tooltipLines } from "./strings";
 import { installBrowserMeasurer } from "./text";
@@ -521,7 +521,7 @@ export function CanvasView({
   const pendingCable = input.pendingCable();
   const rubberBand = input.rubberBandRect;
   const rubberBandView = rubberBand ? viewport.viewRect(rubberBand) : null;
-  const dropGhost = input.dropGhost;
+  const { dropGhost, rackDrop } = input;
   const showEmptyHint =
     project.devices.length === 0 && project.annotations.length === 0 && dropGhost === null && editing === null;
   const pointer = input.pointerView;
@@ -566,6 +566,7 @@ export function CanvasView({
           <StpMarkers markers={markers} zoom={zoom} />
           <PacketLayer source={packets} enabled={animatePackets} scene={scene} project={project} zoom={zoom} />
           {dropGhost && <DropGhost ghost={dropGhost} palette={palette} />}
+          {rackDrop && <RackDropMark drop={rackDrop} palette={palette} />}
           {pendingCable && (
             <PendingCable
               start={pendingCable.start}

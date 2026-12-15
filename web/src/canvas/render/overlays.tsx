@@ -7,6 +7,7 @@ import type { CanvasViewportLike, EditSession, MenuEntry } from "../input";
 import type { NodeGeometry } from "../panel-geometry";
 import { cssColor, fillOf, strokeOf, type Palette } from "../palette";
 import type { DiagramScene } from "../scene";
+import type { RackDrop } from "../rack-view";
 import { fontWeightValue, TextStyles, canvasFontFamily } from "../text";
 import { editorLayout, type TooltipLayout } from "../overlay";
 import { DeviceIconSVG, SvgText } from "./primitives";
@@ -76,6 +77,20 @@ export function DropGhost({ ghost, palette }: { ghost: NodeGeometry; palette: Pa
         strokeDasharray="5 4"
       />
       {ghost.panel && <DeviceIconSVG category={ghost.category} rect={ghost.iconRect} palette={palette} opacity={0.6} />}
+    </g>
+  );
+}
+
+/** The units of a cabinet a dragged device would take, with their number; a full cabinet gets the colour of an error. */
+export function RackDropMark({ drop, palette }: { drop: RackDrop; palette: Palette }) {
+  const { rect, u, sizeU } = drop;
+  const color = u === null ? palette.reject : palette.hover;
+  const text = u === null ? "Nevejde se" : sizeU === 1 ? `U${u}` : `U${u}–U${u + sizeU - 1}`;
+  return (
+    <g pointerEvents="none">
+      <path d={roundedRectD(rect, 3)} {...fillOf(color, 0.2)} {...strokeOf(color)} strokeWidth={2} />
+      <path d={roundedRectD({ x: rect.x + rect.width + 6, y: rect.y + rect.height / 2 - 11, width: text.length * 8 + 14, height: 22 }, 4)} {...fillOf(palette.tooltipFill)} />
+      <SvgText text={text} style={TextStyles.hostname} at={{ x: rect.x + rect.width + 13, y: rect.y + rect.height / 2 }} v="center" color={palette.tooltipInk} />
     </g>
   );
 }
