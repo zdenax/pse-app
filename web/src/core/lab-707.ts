@@ -26,8 +26,8 @@ export const patchPanel2s: CatalogTemplate = makeTemplate({
     { prefix: "B", rangeStart: 1, rangeEnd: panelPortCount, speed: "", connector: "RJ45", label: "Zadní" },
   ],
   layout: makePanelLayout(2, [
-    makePanelSection([0], { row: 0, blockColumns: 6, label: "Přední" }),
-    makePanelSection([1], { row: 1, blockColumns: 6, label: "Zadní" }),
+    // One section, because sections always stand side by side: F1...F24 above B1...B24.
+    makePanelSection([0, 1], { arrangement: "topRowThenBottomRow", blockColumns: 6, label: "Nahoře přední F1–F24, dole zadní B1–B24" }),
   ]),
 });
 

@@ -10,7 +10,7 @@ import type { Project } from "../core/model";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { templateDragType } from "./Palette";
 import { findDevice } from "./project-helpers";
-import { useApp } from "./store-context";
+import { useApp, useObservable } from "./store-context";
 import type { Viewport } from "./viewport";
 
 export interface CanvasHostProps {
@@ -33,6 +33,14 @@ export function CanvasHost({ store, viewport, packets, animatePackets, portState
     }),
     [app, store],
   );
+  const { folding } = app;
+  useObservable(folding);
+  useObservable(store);
+  const foldAll = (expand: boolean) => {
+    if (expand) folding.expandAll();
+    else folding.collapseAll();
+    viewport.fit();
+  };
   return (
     <div className="canvas-host">
       <CanvasView
@@ -43,7 +51,23 @@ export function CanvasHost({ store, viewport, packets, animatePackets, portState
         packets={packets}
         animatePackets={animatePackets}
         portStates={portStates}
+        folding={folding}
       />
+      {store.project.room && store.viewMode === "physical" && (
+        <div className="rack-controls" role="group" aria-label="Skříně a stoly">
+          <button type="button" className="push-button" onClick={() => foldAll(true)}>
+            Rozbalit vše
+          </button>
+          <button
+            type="button"
+            className="push-button"
+            disabled={folding.expanded.size === 0}
+            onClick={() => foldAll(false)}
+          >
+            Zabalit vše
+          </button>
+        </div>
+      )}
     </div>
   );
 }

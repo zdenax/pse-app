@@ -7,7 +7,7 @@ import type { ExportHandlers } from "../ui/app-model";
 const load = () => import("./export");
 
 export const canvasExporters: ExportHandlers = {
-  png: async (store: ProjectStoreAPI) => (await load()).diagramPNG(store.project, store.viewMode),
-  svg: async (store: ProjectStoreAPI) => (await load()).diagramSVGBlob(store.project, store.viewMode),
-  pdf: async (store: ProjectStoreAPI) => (await load()).diagramPDF(store.project, store.viewMode),
+  png: async (store: ProjectStoreAPI, expanded) => (await load()).diagramPNG(store.project, store.viewMode, 2, expanded),
+  svg: async (store: ProjectStoreAPI, expanded) => (await load()).diagramSVGBlob(store.project, store.viewMode, expanded),
+  pdf: async (store: ProjectStoreAPI, expanded) => (await load()).diagramPDF(store.project, store.viewMode, 2, expanded),
 };

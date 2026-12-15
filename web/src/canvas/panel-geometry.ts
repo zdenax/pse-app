@@ -36,8 +36,14 @@ export class PanelMetrics {
   /** Sections with at most this many columns always get wide cells (uplinks, console, mgmt). */
   readonly roomySectionColumns = 2;
 
-  /** Width of an RJ45 column = height of a port row, in canvas points. */
-  constructor(readonly cell: number) {}
+  /**
+   * `cell`: width of an RJ45 column = height of a port row, in canvas points.
+   * `plateWidth`: at least this wide a plate (devices in a rack share one width).
+   */
+  constructor(
+    readonly cell: number,
+    readonly plateWidth = 0,
+  ) {}
 
   get scale(): number {
     return this.cell / PanelMetrics.standardCell;
@@ -60,7 +66,7 @@ export class PanelMetrics {
     return 6 * this.scale;
   }
   get minWidth(): number {
-    return 84 * this.scale;
+    return Math.max(84 * this.scale, this.plateWidth);
   }
   get maxRoomyPitch(): number {
     return 3.2 * this.cell;
@@ -199,7 +205,7 @@ export class PanelGeometry {
 
   /** The panel of a device laid out at the origin, cached per port list, layout and cell size. */
   static localLayout(device: Device, metrics: PanelMetrics = PanelMetrics.standard): PanelGeometry {
-    const key = `${metrics.cell}|${textMeasurerGeneration()}`;
+    const key = `${metrics.cell}|${metrics.plateWidth}|${textMeasurerGeneration()}`;
     const entries = localLayouts.get(device.ports) ?? [];
     const cached = entries.find((entry) => entry.key === key && entry.layout === device.layout);
     if (cached) return cached.panel;
@@ -281,6 +287,8 @@ function computeLocalPanel(device: Device, m: PanelMetrics): PanelParts {
     const cell = m.cell;
     const roomy = ports.length > 0 && ports.length <= m.roomyPortLimit;
     const shortNames = ports.map((port) => shortName(port.name));
+    // Front F1...F24 and back B1...B24 of a patch panel: the letters are in the caption, "F24" is too tight.
+    const numbersOnly = device.category === "patch panel" && ports.every((port) => /^[FB][0-9]+$/.test(port.name));
     const validPort = (index: number) => index >= 0 && index < ports.length;
 
     // Slots per section.
@@ -366,7 +374,7 @@ function computeLocalPanel(device: Device, m: PanelMetrics): PanelParts {
       const label =
         labelPlacement === "hidden"
           ? ""
-          : PanelGeometry.printedLabel(shortNames[slot.portIndex], box.pitch - 1.5 * m.scale, m.labelStyle);
+          : PanelGeometry.printedLabel(shortNames[slot.portIndex].slice(numbersOnly ? 1 : 0), box.pitch - 1.5 * m.scale, m.labelStyle);
       geometry[slot.portIndex] = {
         index: slot.portIndex,
         portID: port.id,
@@ -415,6 +423,21 @@ function computeLocalPanel(device: Device, m: PanelMetrics): PanelParts {
     return { metrics: m, frame, ports: resolved, captions, bays, isRoomy: roomy, indexByID, local: null };
 }
 
+/** The row of a device in an unfolded rack: icon and names on the left, the panel on the right. */
+export interface RackSpot {
+  /** Top-left corner and height of the row. */
+  x: number;
+  y: number;
+  height: number;
+  /** Space for the hostname and the model. */
+  nameWidth: number;
+  /** Common width of all panels in the rack. */
+  panelWidth: number;
+}
+
+/** Gap between the names and the panel in a rack row. */
+export const rackPanelGap = 14;
+
 /** Complete geometry of one device node (icon, texts, warning glyph and - in the physical view - the panel). */
 export class NodeGeometry {
   static readonly physicalIconSize = 30;
@@ -443,9 +466,10 @@ export class NodeGeometry {
   /** True when texts are centered under the icon (logical view). */
   readonly centeredLabels: boolean;
 
-  constructor(device: Device, mode: ViewMode, metrics: PanelMetrics = PanelMetrics.standard) {
+  constructor(device: Device, mode: ViewMode, metrics: PanelMetrics = PanelMetrics.standard, spot?: RackSpot) {
     const hostnameSize = textSize(device.hostname === "" ? " " : device.hostname, TextStyles.hostname);
-    const typeText = deviceDisplayModel(device);
+    const model = deviceDisplayModel(device);
+    const typeText = spot ? truncated(model, TextStyles.deviceType, spot.nameWidth) : model;
     const typeSize = textSize(typeText === "" ? " " : typeText, TextStyles.deviceType);
     const needsWarning = deviceNeedsVerification(device);
     const warning = NodeGeometry.warningSize;
@@ -462,9 +486,20 @@ export class NodeGeometry {
     this.typeText = typeText;
 
     if (mode === "physical") {
-      const panel = PanelGeometry.of(device, metrics);
       const icon = NodeGeometry.physicalIconSize;
-      const iconRect: Rect = { x: panel.frame.x, y: panel.frame.y - 7 - icon, width: icon, height: icon };
+      let panel: PanelGeometry;
+      let iconRect: Rect;
+      if (spot) {
+        const local = PanelGeometry.localLayout(device, new PanelMetrics(metrics.cell, spot.panelWidth));
+        panel = local.translated(
+          spot.x + icon + 8 + spot.nameWidth + rackPanelGap,
+          roundHalfAway(spot.y + (spot.height - local.frame.height) / 2),
+        );
+        iconRect = { x: spot.x, y: roundHalfAway(spot.y + (spot.height - icon) / 2), width: icon, height: icon };
+      } else {
+        panel = PanelGeometry.of(device, metrics);
+        iconRect = { x: panel.frame.x, y: panel.frame.y - 7 - icon, width: icon, height: icon };
+      }
       const textX = maxX(iconRect) + 8;
       const hostnameRect: Rect = { x: textX, y: iconRect.y - 1, width: hostnameWidth, height: hostnameHeight };
       const typeRect: Rect = { x: textX, y: maxY(hostnameRect), width: typeWidth, height: typeHeight };

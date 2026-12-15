@@ -22,7 +22,8 @@ import {
   type Rect,
   type Size,
 } from "./geom";
-import { NodeGeometry, PanelMetrics, type PortGeometry } from "./panel-geometry";
+import { NodeGeometry, PanelMetrics, type PortGeometry, type RackSpot } from "./panel-geometry";
+import { looseDevices, rackView, type RackCard, type RackView } from "./rack-view";
 import { TextStyles, blockSize, textMeasurerGeneration, textSize } from "./text";
 
 /** A text plate that sits on a cable (port name at a cable end). */
@@ -58,6 +59,10 @@ export interface LinkGeometry {
   /** Port names at the ends; null in the logical view. */
   labelA: LinkEndLabel | null;
   labelB: LinkEndLabel | null;
+  /** Several cables between the same two folded cards drawn as one: the plate with their number. */
+  count?: LinkEndLabel;
+  /** For such a line: the device of each member link that is in the card at `start`. */
+  startDevices?: ReadonlyMap<string, string>;
 }
 
 export function linkMidpoint(link: LinkGeometry): Point {
@@ -166,6 +171,8 @@ export type CanvasHit =
   /** A cable; carries every link of the strand (a whole bundle in the logical view). */
   | { kind: "link"; ids: string[] }
   | { kind: "bundleLabel"; bundleID: string; linkIDs: string[] }
+  /** The card of a cabinet or a desk; `toggle`: its fold / unfold button. */
+  | { kind: "card"; id: string; toggle: boolean; expanded: boolean }
   | { kind: "empty" };
 
 export const emptyHit: CanvasHit = { kind: "empty" };
@@ -205,6 +212,8 @@ export function hitsEqual(a: CanvasHit, b: CanvasHit): boolean {
         a.linkIDs.length === b.linkIDs.length &&
         a.linkIDs.every((id, i) => id === b.linkIDs[i])
       );
+    case "card":
+      return b.kind === "card" && a.id === b.id && a.toggle === b.toggle && a.expanded === b.expanded;
     case "empty":
       return b.kind === "empty";
   }
@@ -218,13 +227,20 @@ export interface CaughtElements {
 }
 
 /** Builds node geometry for a device; lets a cache reuse the geometry of unchanged devices. */
-export type NodeFactory = (device: Device, mode: ViewMode) => NodeGeometry;
+export type NodeFactory = (device: Device, mode: ViewMode, spot?: RackSpot) => NodeGeometry;
 
-const defaultNodeFactory: NodeFactory = (device, mode) => new NodeGeometry(device, mode);
+const defaultNodeFactory: NodeFactory = (device, mode, spot) => new NodeGeometry(device, mode, PanelMetrics.standard, spot);
+
+/** Frames of the devices outside the room; the cards step aside for them. */
+export function looseFrames(project: Project, nodeFactory: NodeFactory = defaultNodeFactory): Rect[] {
+  return looseDevices(project).map((device) => nodeFactory(device, "physical").bounds);
+}
 
 export class DiagramScene {
   readonly mode: ViewMode;
-  /** Device nodes in project order (later = on top). */
+  /** Cards of the cabinets and desks; empty without a room. */
+  readonly cards: RackCard[];
+  /** Device nodes in project order (later = on top); devices in folded cards have none. */
   readonly nodes: NodeGeometry[];
   readonly links: LinkGeometry[];
   readonly bundles: BundleGeometry[];
@@ -236,10 +252,21 @@ export class DiagramScene {
   /** Bounding box of all content; null for an empty project. */
   readonly contentBounds: Rect | null;
   private readonly nodeIndex = new Map<string, number>();
+  private readonly racks: RackView | null;
 
-  constructor(project: Project, mode: ViewMode, nodeFactory: NodeFactory = defaultNodeFactory) {
+  /** `racks`: the cabinets of the room; without it every device stands at its own position. */
+  constructor(
+    project: Project,
+    mode: ViewMode,
+    nodeFactory: NodeFactory = defaultNodeFactory,
+    racks: RackView | null = null,
+  ) {
     this.mode = mode;
-    const nodes = project.devices.map((device) => nodeFactory(device, mode));
+    this.racks = racks;
+    this.cards = racks?.cards ?? [];
+    const nodes = project.devices
+      .filter((device) => !this.foldedCard(device.id))
+      .map((device) => nodeFactory(device, mode, racks?.spots.get(device.id)));
     nodes.forEach((node, index) => {
       if (!this.nodeIndex.has(node.deviceID)) this.nodeIndex.set(node.deviceID, index);
     });
@@ -283,12 +310,18 @@ export class DiagramScene {
         const portB = nodeB?.panel?.port(link.b.portID);
         const deviceA = devicesByID.get(link.a.deviceID);
         const deviceB = devicesByID.get(link.b.deviceID);
-        if (!nodeA || !nodeB || !portA || !portB || !deviceA || !deviceB) continue;
-        const start = portA.center;
-        const end = portB.center;
+        // An end in a folded card is at the edge of the card and has no label.
+        const cardA = this.foldedCard(link.a.deviceID);
+        const cardB = this.foldedCard(link.b.deviceID);
+        if (cardA && cardB) continue;
+        if (!((nodeA && portA) || cardA) || !((nodeB && portB) || cardB) || !deviceA || !deviceB) continue;
+        let start = portA?.center ?? center(cardA!.frame);
+        let end = portB?.center ?? center(cardB!.frame);
+        if (cardA) start = pointAt(start, end, exitParameter(start, end, cardA.frame));
+        if (cardB) end = pointAt(end, start, exitParameter(end, start, cardB.frame));
         const length = Math.hypot(end.x - start.x, end.y - start.y);
-        const nameA = deviceA.ports[portA.index] ? shortName(deviceA.ports[portA.index].name) : "";
-        const nameB = deviceB.ports[portB.index] ? shortName(deviceB.ports[portB.index].name) : "";
+        const nameA = portA && deviceA.ports[portA.index] ? shortName(deviceA.ports[portA.index].name) : "";
+        const nameB = portB && deviceB.ports[portB.index] ? shortName(deviceB.ports[portB.index].name) : "";
 
         let dotA: Point | null = null;
         let dotB: Point | null = null;
@@ -298,8 +331,8 @@ export class DiagramScene {
           const ux = (end.x - start.x) / length;
           const uy = (end.y - start.y) / length;
           // Distances along the cable (from end a) at which it is clear of the two devices.
-          let exitA = clearance(start, end, nodeA);
-          let exitB = length - clearance(end, start, nodeB);
+          let exitA = nodeA ? clearance(start, end, nodeA) : 0;
+          let exitB = length - (nodeB ? clearance(end, start, nodeB) : 0);
           if (exitB - exitA < 4) {
             // Overlapping panels: fall back to fixed fractions of the whole cable.
             exitA = length * 0.12;
@@ -307,8 +340,8 @@ export class DiagramScene {
           }
           const middle = (exitA + exitB) / 2;
           const dotOffset = Math.min(dotRadius + 4, Math.max((exitB - exitA) * 0.2, 0));
-          dotA = { x: start.x + ux * (exitA + dotOffset), y: start.y + uy * (exitA + dotOffset) };
-          dotB = { x: start.x + ux * (exitB - dotOffset), y: start.y + uy * (exitB - dotOffset) };
+          if (nodeA) dotA = { x: start.x + ux * (exitA + dotOffset), y: start.y + uy * (exitA + dotOffset) };
+          if (nodeB) dotB = { x: start.x + ux * (exitB - dotOffset), y: start.y + uy * (exitB - dotOffset) };
 
           const place = (name: string, exit: number, direction: number): LinkEndLabel | null => {
             if (name === "") return null;
@@ -387,6 +420,7 @@ export class DiagramScene {
           linkIDs: members.map((link) => link.id),
         });
       }
+      links.push(...this.cardStrands(project));
     } else {
       // Group parallel cables per device pair; a bundle is one strand, every other cable its own.
       interface Strand {
@@ -494,6 +528,7 @@ export class DiagramScene {
       if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return;
       bounds = bounds ? union(bounds, rect) : rect;
     };
+    this.cards.forEach((card) => include(card.frame));
     nodes.forEach((node) => include(node.bounds));
     this.annotations.forEach((annotation) => include(annotation.frame));
     for (const link of links) {
@@ -505,6 +540,91 @@ export class DiagramScene {
     this.contentBounds = bounds;
   }
 
+  /** The folded card that hides the device. */
+  foldedCard(deviceID: string): RackCard | undefined {
+    const card = this.racks?.cardOf.get(deviceID);
+    return card && !card.expanded ? card : undefined;
+  }
+
+  card(id: string): RackCard | undefined {
+    return this.cards.find((card) => card.group.id === id);
+  }
+
+  /** True when the place of the device is given by its cabinet, so it cannot be dragged. */
+  isInRoom(deviceID: string): boolean {
+    return this.racks?.cardOf.has(deviceID) ?? false;
+  }
+
+  /** One line per pair of folded cards, however many cables run between them. */
+  private cardStrands(project: Project): LinkGeometry[] {
+    const pairs = new Map<string, { from: RackCard; to: RackCard; members: Link[] }>();
+    for (const link of project.links) {
+      const from = this.foldedCard(link.a.deviceID);
+      const to = this.foldedCard(link.b.deviceID);
+      if (!from || !to || from === to) continue;
+      const pair =
+        pairs.get(`${from.group.id}|${to.group.id}`) ?? pairs.get(`${to.group.id}|${from.group.id}`);
+      if (pair) pair.members.push(link);
+      else pairs.set(`${from.group.id}|${to.group.id}`, { from, to, members: [link] });
+    }
+    const result: LinkGeometry[] = [];
+    const plates: Rect[] = [];
+    for (const { from, to, members } of pairs.values()) {
+      const a = center(from.frame);
+      const b = center(to.frame);
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      const normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
+      // Lines in one direction (70.6 - 70.5 and 70.6 - 70.4) would lie on each other: next lane.
+      let start = a;
+      let end = b;
+      for (let lane = 0; lane < 6; lane++) {
+        const p = { x: a.x + normal.x * lane * 22, y: a.y + normal.y * lane * 22 };
+        const q = { x: b.x + normal.x * lane * 22, y: b.y + normal.y * lane * 22 };
+        start = pointAt(p, q, exitParameter(p, q, from.frame));
+        end = pointAt(q, p, exitParameter(q, p, to.frame));
+        const taken = result.some((other) =>
+          [other.start, other.end].some((point) => Math.min(Math.hypot(point.x - start.x, point.y - start.y), Math.hypot(point.x - end.x, point.y - end.y)) < 12),
+        );
+        if (!taken) break;
+      }
+      const lead = members[0];
+      const strand: LinkGeometry = {
+        id: lead.id,
+        memberIDs: members.map((link) => link.id),
+        cableType: lead.cableType,
+        start,
+        end,
+        isBundled: false,
+        statusA: lead.statusA,
+        statusB: lead.statusB,
+        dotA: null,
+        dotB: null,
+        labelA: null,
+        labelB: null,
+        startDevices: new Map(
+          members.map((link) => [link.id, this.foldedCard(link.a.deviceID) === from ? link.a.deviceID : link.b.deviceID]),
+        ),
+      };
+      if (members.length > 1) {
+        const text = `${members.length}×`;
+        const box = textSize(text, TextStyles.cableCount);
+        const size = { width: Math.ceil(box.width) + 10, height: Math.ceil(box.height) + 4 };
+        // The plate goes where no card hides the line, as close to the middle as possible.
+        const spots = [0, ...Array.from({ length: 9 }, (_, i) => [(i + 1) * 0.05, -(i + 1) * 0.05]).flat()]
+          .map((shift) => pointAt(start, end, 0.5 + shift));
+        const isFree = (point: Point) => {
+          const plate = rectAround(point, size);
+          return ![...this.cards.map((card) => card.frame), ...plates].some((rect) => intersects(rect, plate));
+        };
+        const at = spots.find(isFree) ?? spots[0];
+        strand.count = { text, center: at, size, rect: rectAround(at, size) };
+        plates.push(strand.count.rect);
+      }
+      result.push(strand);
+    }
+    return result;
+  }
+
   node(deviceID: string): NodeGeometry | undefined {
     const index = this.nodeIndex.get(deviceID);
     return index === undefined ? undefined : this.nodes[index];
@@ -513,6 +633,12 @@ export class DiagramScene {
   /** Center of a port in the physical view. */
   portCenter(ref: PortRef): Point | undefined {
     return this.node(ref.deviceID)?.panel?.port(ref.portID)?.center;
+  }
+
+  /** Where the cable of a port is drawn: the port, or the middle of the folded card that hides it. */
+  cableEnd(ref: PortRef): Point | undefined {
+    const card = this.foldedCard(ref.deviceID);
+    return card ? center(card.frame) : this.portCenter(ref);
   }
 
   portGeometry(ref: PortRef): PortGeometry | undefined {
@@ -548,6 +674,9 @@ export class DiagramScene {
         return { kind: "bundleLabel", bundleID: bundle.id, linkIDs: bundle.linkIDs };
       }
     }
+    for (const link of this.links) {
+      if (link.count && containsPoint(link.count.rect, point)) return { kind: "link", ids: link.memberIDs };
+    }
     // Icons and name plates hide the cables running behind them (in both views).
     for (let i = this.nodes.length - 1; i >= 0; i--) {
       const node = this.nodes[i];
@@ -558,6 +687,11 @@ export class DiagramScene {
         return { kind: "deviceHeader", deviceID: node.deviceID };
       }
     }
+    // Folded cards cover the cables that pass behind them.
+    const card = this.cards.find((candidate) => containsPoint(candidate.frame, point));
+    const cardHit: CanvasHit | null = card
+      ? { kind: "card", id: card.group.id, toggle: containsPoint(card.toggle, point), expanded: card.expanded }
+      : null;
     // Only the topmost panel under the point counts: it hides the ports of the panels below it.
     let topmost: NodeGeometry | undefined;
     for (let i = this.nodes.length - 1; i >= 0; i--) {
@@ -568,6 +702,8 @@ export class DiagramScene {
     }
     const port = topmost?.panel?.portAt(point);
     if (topmost && port) return { kind: "port", ref: { deviceID: topmost.deviceID, portID: port.portID } };
+
+    if (cardHit && !topmost && (!card?.expanded || containsPoint(card.toggle, point))) return cardHit;
 
     // Cables are thin: prefer them over the plates they cross, but only close to the line.
     let best: { distance: number; link: LinkGeometry } | null = null;
@@ -586,7 +722,7 @@ export class DiagramScene {
         return node.panel ? { kind: "devicePanel", deviceID: node.deviceID } : { kind: "deviceHeader", deviceID: node.deviceID };
       }
     }
-    return emptyHit;
+    return cardHit ?? emptyHit;
   }
 
   /** Ids of everything whose frame intersects `rect` (rubber-band selection). */
@@ -614,7 +750,16 @@ export class SceneCache {
     logical: new WeakMap(),
   };
   private generation = textMeasurerGeneration();
-  private last: { project: Project; mode: ViewMode; scene: DiagramScene } | null = null;
+  private racked = new WeakMap<Device, { key: string; node: NodeGeometry }>();
+  private last: {
+    project: Project;
+    mode: ViewMode;
+    expanded: ReadonlySet<string> | undefined;
+    hold: boolean;
+    scene: DiagramScene;
+  } | null = null;
+  /** Frames the cards avoided in the last scene; kept while a device is being dragged. */
+  private obstacles: Rect[] = [];
   private readonly metrics: PanelMetrics;
 
   constructor(metrics: PanelMetrics = PanelMetrics.standard) {
@@ -626,11 +771,20 @@ export class SceneCache {
     if (current === this.generation) return;
     this.generation = current;
     this.nodes = { physical: new WeakMap(), logical: new WeakMap() };
+    this.racked = new WeakMap();
     this.last = null;
   }
 
-  node(device: Device, mode: ViewMode): NodeGeometry {
+  node(device: Device, mode: ViewMode, spot?: RackSpot): NodeGeometry {
     this.checkGeneration();
+    if (spot) {
+      const key = `${spot.x},${spot.y},${spot.height},${spot.nameWidth},${spot.panelWidth}`;
+      const known = this.racked.get(device);
+      if (known?.key === key) return known.node;
+      const racked = new NodeGeometry(device, mode, this.metrics, spot);
+      this.racked.set(device, { key, node: racked });
+      return racked;
+    }
     const cache = this.nodes[mode];
     let node = cache.get(device);
     if (!node) {
@@ -640,12 +794,24 @@ export class SceneCache {
     return node;
   }
 
-  scene(project: Project, mode: ViewMode): DiagramScene {
+  /**
+   * `expanded`: unfolded groups of the room; without it (or without a room) there are no cards.
+   * `hold`: the cards stay where they are while a loose device is dragged over them.
+   */
+  scene(project: Project, mode: ViewMode, expanded?: ReadonlySet<string>, hold = false): DiagramScene {
     this.checkGeneration();
     const last = this.last;
-    if (last && last.project === project && last.mode === mode) return last.scene;
-    const scene = new DiagramScene(project, mode, (device, viewMode) => this.node(device, viewMode));
-    this.last = { project, mode, scene };
+    if (last && last.project === project && last.mode === mode && last.expanded === expanded && last.hold === hold) {
+      return last.scene;
+    }
+    const factory: NodeFactory = (device, viewMode, spot) => this.node(device, viewMode, spot);
+    let racks: RackView | null = null;
+    if (expanded && project.room && mode === "physical") {
+      if (!hold) this.obstacles = looseFrames(project, factory);
+      racks = rackView(project, expanded, this.obstacles);
+    }
+    const scene = new DiagramScene(project, mode, factory, racks);
+    this.last = { project, mode, expanded, hold, scene };
     return scene;
   }
 }

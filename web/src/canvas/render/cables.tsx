@@ -171,6 +171,15 @@ export const CableDecorations = memo(function CableDecorations({
     }
   }
   const labels: JSX.Element[] = [];
+  for (const { id, count } of links) {
+    if (!count) continue;
+    labels.push(
+      <g key={`${id}n`}>
+        <path d={roundedRectD(count.rect, 3)} {...fillOf(palette.bundlePlate)} />
+        <SvgText text={count.text} style={TextStyles.cableCount} at={count.center} h="center" v="center" color={palette.bundleInk} />
+      </g>,
+    );
+  }
   if (showLabels) {
     for (const link of links) {
       const style = cableStyle(link.cableType, palette);
