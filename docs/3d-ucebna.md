@@ -342,3 +342,35 @@ klik do prázdna výběr zruší. Delete ve 3D režimu nic nemaže.
 
 Chůze (WASD), dveře do 7.07, stoly, kabely na tyči, zadní strana patch panelu, vyndávání zařízení.
 Okno a dveře jsou jen plochy. Rozměry místnosti a pozice skříní jsou odhad.
+
+## Skříně ve 2D
+
+Má-li projekt `room`, kreslí fyzický pohled místo volně ležících zařízení karty: 6 skříní ve dvou řadách podle
+stěn (70.6, 70.5, 70.4 a 70.3, 70.2, 70.1), pod nimi karta za každý stůl a případně karta „Inventář“ (`spares`).
+Projekt bez `room` se kreslí beze změny (hlídá test).
+
+- **Rozbalení a zabalení:** dvojklik na kartu, tlačítko se šipkou, Enter nebo mezerník na vybrané kartě (klik ji
+  vybere, Tab přechází mezi kartami), kontextové menu, vlevo dole „Rozbalit vše“ a „Zabalit vše“. Rozbalená skříň
+  ukazuje zařízení podle U na stejně širokých panelech, volná U jako úzké řádky. S porty se pracuje jako dřív,
+  jen zařízení ve skříni nejde přetáhnout (místo určuje slot). Pozice v souboru se nemění.
+- **Uspořádání:** karty tečou v řádcích. Rozbalená karta odsune zbytek řady doprava a další řady dolů, takže se
+  karty z principu nepřekryjí. Vyhrazené místo by bylo skoro pořád prázdné a po načtení by se nic nedalo přečíst.
+  Zařízením mimo místnost (z palety) se karty vyhnou doprava; během tažení zařízení stojí. Poznámky leží nad kartami.
+- **Kabely:** konec v zabalené kartě je na jejím okraji. Kabely mezi dvěma zabalenými kartami jsou jedna čára
+  s počtem (najetí je vypíše, kliknutí vybere všechny), kabel uvnitř zabalené karty se nekreslí.
+- **Výběr odjinud** (3D, inspektor): jedno vybrané zařízení svou skříň rozbalí a plátno na něj najede. Při větším
+  výběru se karty se skrytým výběrem zvýrazní. Zabalením se skrytá zařízení z výběru odeberou, aby je Delete nesmazal
+  bez vědomí uživatele.
+- **Stav** je v `AppModel.folding` (`RackFolding`): neukládá se, nedělá krok zpět, přežije přepnutí do 3D a nový nebo
+  otevřený soubor ho vynuluje.
+- **Logický pohled** karty nemá: kreslí topologii a všechna zařízení na uložených pozicích jako dřív. Zařízení
+  přidané ve fyzickém pohledu tam proto může ležet přes jiné. Po přepnutí pohledu se obsah přizpůsobí oknu.
+- **Export** PNG, PDF a SVG odpovídá plátnu včetně toho, co je rozbalené (bez tlačítek).
+
+Kód: `canvas/rack-view.ts` (členství, rozměry, rozmístění, čisté funkce), `canvas/rack-folding.ts` (stav),
+`canvas/scene.ts` (`cardStrands` = sloučené kabely, zásahy myší), `canvas/render/racks.tsx` (kreslení),
+`canvas/rack-controls.tsx` (neviditelná tlačítka pro klávesnici a čtečky), test `test/canvas/rack-view.test.ts`.
+
+Panel `-2s` má jednu sekci s rozložením `topRowThenBottomRow`: F1–F24 nahoře, B1–B24 pod nimi. Sekce s různým
+`row` by stály vedle sebe, `panelGrid` je skládá vždy zleva doprava. 3D čelo bere dál jen horní řadu. Projekty uložené
+se starou šablonou si nesou původní široké rozložení.
