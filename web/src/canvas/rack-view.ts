@@ -107,7 +107,7 @@ export function roomGroups(project: Project): RoomGroup[][] {
     kind: "desk",
     title: `Stůl ${desk.id}`,
     heightU: 0,
-    items: desk.seats.flatMap((seat) => take(seat.deviceID)),
+    items: desk.seats.flatMap((seat) => [...take(seat.deviceID), ...(seat.vms ?? []).flatMap((id) => take(id))]),
   }));
   const spares = room.spares.flatMap((id) => take(id));
   if (spares.length > 0) small.push({ id: "spares", kind: "spares", title: "Inventář", heightU: 0, items: spares });

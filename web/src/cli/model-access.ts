@@ -13,6 +13,7 @@ import type {
   StaticRoute,
   VLANEntry,
 } from "../core/model";
+import { isVirtualPort } from "../core/lab-pc";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { cloneProtocols, type DeviceProtocols } from "../core/protocols";
 import {
@@ -181,13 +182,13 @@ export class DeviceAccess {
     return this.device?.category ?? null;
   }
 
-  /** The interfaces of the device: every port except serial console jacks, in panel order. */
+  /** The interfaces of the device: every port except serial jacks and the virtual switches of a lab PC, in panel order. */
   get interfaces(): PortSnapshot[] {
     const device = this.device;
     if (!device) return [];
     const project = this.store.project;
     return device.ports
-      .filter((port) => port.connector !== "console")
+      .filter((port) => port.connector !== "console" && !isVirtualPort(device, port))
       .map((port) => {
         const far = portPeer(project, { deviceID: device.id, portID: port.id });
         const peer: PeerSnapshot | null = far
