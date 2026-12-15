@@ -1,0 +1,267 @@
+# 3D učebna (NetSketch)
+
+Plán a cíle: `netsketch-3d-plan/PLAN.md` (mimo repo). Tento dokument se po fázích 1–5 rozšíří
+o popis scény a návod „jak přidat zařízení / místnost“ (viz plán, fáze 5).
+
+## Návrh (fáze 0)
+
+Odkazy jsou `soubor:řádek` v `web/` (pokud není uvedeno jinak). Repo nemá `graphify-out/` ani
+`CLAUDE.md`, takže průzkum šel přes grep.
+
+### 1. Patch panel v simulaci: průchod NEEXISTUJE
+
+- Katalog: `Sources/NetSketchCore/Resources/devices.json:668` šablona `patch-panel-24-cat6a`,
+  kategorie `patch panel`, **jedna** skupina `names` s 24 porty RJ45 (názvy jako „5 70.089“,
+  „22 SW3“), layout 1 řada. Sdílený se Swiftem; web ho importuje přímo
+  (`src/core/catalog.ts:12`, `bundledCatalog`). 34 šablon, 29 kB.
+- Simulace: `isSwitching` = jen switch / L3 switch / AP (`src/cli/sim/network-simulator.ts:304`).
+  Všechno ostatní, tedy i patch panel, je „routed“ (`isRouted :314`) a `channels()` (`:324`) dá každému
+  jeho portu vlastní izolovaný uzel `port|dev|port`. Dva kabely do dvou různých portů panelu se
+  tedy nespojí; panel je slepá ulička.
+- Jeden port = jeden kabel: `store.connect` odmítne obsazený port (`src/core/store.ts:669-670`,
+  `portInUse`) a oba konce na jednom zařízení (`:668`, `sameDevice`). „Dva linky přes jeden port“
+  nejde. Proto potřebujeme zadní stranu.
+- CDP/LLDP: `cabledNeighbors` panel záměrně přeskakuje (`src/cli/ios-show.ts:509`), takže
+  switch za panelem sousedy nevidí. Konzole panelu není (`src/cli/session.ts:80`).
+- Testy panel simulují jen přes katalog (`test/core/support.ts:52`); chování průchodu nehlídá nic.
+
+**Navržené řešení (minimální, jen web, bez zásahu do Swiftu):**
+
+1. Nová web-only šablona `patch-panel-24-cat6a-2s` ve `core/lab-707.ts` (ne v `devices.json`,
+   ten patří zmrazenému Swiftu; `store.addDeviceFromTemplate` bere šablonu mimo katalog,
+   `src/core/store.ts:425`). Dvě skupiny po 24: skupina 0 „Přední“ (patch kabel ke switchi,
+   názvy jako dnes), skupina 1 „Zadní“ (pevná kabeláž ke zásuvce). Port N přední ↔ port N zadní.
+2. Průchod v simulaci: před `buildInterfaces` (`network-simulator.ts:277`) nahradit řetěz
+   `X – panel.přední N` + `panel.zadní N – Y` jedním virtuálním linkem `X – Y`
+   (čistá funkce `collapsePatchPanels(project)` v `core/`). Projdou tak všechny kanály včetně
+   VLAN trunků a nic dalšího v simulátoru se nemění. Panel jinak než 2×N skupin (starý 1×24) se
+   nezmění.
+3. Totéž pro `portPeer` (`src/cli/model-access.ts:145`) / `PeerSnapshot` (`:192`), aby CDP a
+   stav linku viděly skutečného souseda. Volitelné, viz otevřené otázky.
+
+**Co by to rozbilo:** nic u starých souborů (staré panely mají 1 skupinu, dál izolované).
+Riziko: `layer2Path` animace paketů vrací id virtuálního (= prvního) linku, takže se animace
+nad panelem „zkrátí“; u linku se stavem/latencí platí hodnoty prvního kabelu. Kdo upraví
+`links` přímo v simulátoru, musí počítat s kopií projektu. Nový test: PC – panel – switch – PC
+pingne, 2 panely za sebou, nezapojená zadní strana = bez spojení.
+
+### 2. Store, undo, app-model
+
+- Přidání zařízení: `store.addDevice(templateID, at, hostname?)` (`src/core/store.ts:418`) /
+  `addDeviceFromTemplate` (`:425`); UI cesta `app.addDevice` (`src/ui/app-model.ts:429`).
+  Poloha 2D se ve 3D ignoruje (použije se `freeSpot`).
+- Linky: `store.connect(a, b, cable?)` (`:662`), `clickPort` dvoukliková varianta (`:687`),
+  `removeLink(id)` (`:718`), `removeDevices` (`:438`, smaže i kabely).
+- Undo: každý `mutate` (`:898`) = jeden krok, snapshot celého `Project` (`pushUndo :929`);
+  skupina `beginUndoGroup/endUndoGroup` (`:304/:314`) slučuje víc operací do jednoho kroku
+  (použít pro „vyndat + zapojit“). `restore` (`:937`) zachová jen `viewMode`; všechno ostatní
+  včetně nového pole `room` se tedy vrací undo automaticky.
+- UI čte store přes `useObservable`/`useStoreVersion` (`src/ui/store-context.tsx:24`); 3D
+  scéna se má přihlásit přes `store.subscribe` a překreslit podle `store.version`.
+- `app-model` = `src/ui/app-model.ts:99` (`class AppModel`, vlastní `version`/`subscribe`/
+  `changed()`, `:155-166`). Stav „3D režim“ se přidá jako `private _room3d = false` + getter/setter
+  podle vzoru `paletteVisible` (`:183`); **neukládá se**, `ViewMode` (`src/core/model.ts:21`) se
+  nemění. Kamera a inventář jsou stav 3D modulu, ne projektu.
+- Klávesy: `App.tsx:112-122` má globální `keydown` (Delete/Backspace = smazat výběr, Alt+T =
+  konzole, Cmd+Z/S…). Ve 3D režimu musí `onKeyDown` při `app.room3d` Delete/Backspace
+  ignorovat (nechceme smazat zařízení omylem), Alt+T a undo nechat.
+
+### 3. Volitelné pole `room` v projektu
+
+- `Project` (`src/core/model.ts:160`) dostane `room?: LabRoom` (volitelné, jako `protocols?`
+  u `Device`, `:122`).
+- Čtení: `readProject` (`src/core/project-io.ts:94`) přidat
+  `room: optional(c, "room", path, readRoom)` jen když klíč existuje (neukládat `undefined`).
+- Zápis: `projectJSON` (`:259`) přidat `room: project.room ? roomJSON(project.room) : undefined`;
+  `writeJSON` klíče s `undefined` vynechá (`src/core/json-writer.ts:43`), takže projekt bez 3D
+  dat je bajtově stejný jako dnes. Swift klíč `room` při čtení ignoruje (Codable) a při uložení
+  ho zahodí; to je přijatelné, zdokumentovat.
+- Testy, které to hlídají: `test/core/examples-roundtrip.test.ts` (4 soubory z `examples/`
+  decode+encode bajtově) a `test/core/serialization.test.ts` (round trip, „files without new
+  fields still decode“ `:103`). Přidat: soubor s `room` round trip, a assert, že projekt bez
+  `room` neobsahuje řetězec `"room"`.
+- `repairProject` (`project-io.ts:443`) při `...project` pole `room` zachová; doplnit, aby zahodil
+  sloty a `spares` s neexistujícím `deviceID` (a `validateProject` to hlásil).
+- Store potřebuje `setRoom(room | undefined)` (mutate, 1 undo krok) v `store-api.ts`, `store.ts`
+  a v `FakeStore` (`test/ui/fakes.ts:104`), jinak typecheck selže.
+
+### 4. Přepínač, vykreslení, konzole
+
+- Přepínač: `src/ui/Toolbar.tsx:48-53` (segment „Fyzický/Logický“, `:127-142`). Přidat vedle
+  samostatné tlačítko „Učebna 3D“ (`aria-pressed={app.room3d}`), ne třetí `ViewMode`.
+- Vykreslení: `App.tsx:139-160`, `<main className="canvas-area">` obsahuje `<CanvasHost>`
+  (`src/ui/CanvasHost.tsx:21`). Při `app.room3d` se místo něj vykreslí `<Room3DHost>` přes
+  `React.lazy(() => import("../room3d/Room3DHost"))` + `Suspense`. Viewport (`app.viewport`)
+  žije v `AppModel`, takže přepnutí zpět zachová pohled. `vite.config.ts` nic nemění
+  (Rollup dělí chunk u `import()`; `three` se tak do hlavního bundlu nedostane).
+  Základ: `dist/assets/index-*.js` 820 kB (nezgzipováno), `export-*.js` 74 kB; po fázi 1
+  porovnat `npm run build`.
+- Konzole: `app.openConsole(deviceID)` (`app-model.ts:510`; okno řeší `ConsoleManager.open`,
+  `src/ui/console-manager.ts:133`, vykresluje `<ConsoleWindows/>` `App.tsx:160`, plovoucí
+  okna nad vším). Ve 3D stačí zaměřené zařízení vybrat (`store.selection`) a volat
+  `app.openConsole`; Alt+T to už dělá. Před otevřením `app.consoleUnavailableReason(device)`
+  (patch panel konzoli nemá). Pointer lock je nutné před otevřením pustit (`document.exitPointerLock()`).
+
+### 5. Čelo zařízení
+
+- `devicePanelGrid(device)` (`src/core/panel-layout.ts:248`) vrací `PanelGrid` v buňkách
+  (`rows`, `width`, `slots[i]` = `{portIndex,row,x}` pro `device.ports[i]`, `sections` s popisky
+  a prázdnými sloty HWIC/NME). Použít přímo; `Device.layout` je snapshot šablony.
+  Texturu čela kreslit z `PanelGeometry` (`src/canvas/panel-geometry.ts:162`, `PanelMetrics :30`)
+  jen pokud ji lze použít bez DOM (ověřit ve fázi 1), jinak vlastní kreslení do `OffscreenCanvas`
+  podle gridu (porty = obdélníky, popisek = `port.name`, barva podle `connector`).
+- Šablony nenesou rozměr ani výšku v U. Navrhuji tabulku v `core/rack.ts`:
+
+```ts
+export const unitHeightByTemplate: Record<string, number> = {
+  "patch-panel-24-cat6a": 1, "patch-panel-24-cat6a-2s": 1, "netgear-fs726t": 1,
+  "hp-procurve-2524": 1, "cisco-catalyst-2960-24": 1, "cisco-catalyst-2960-48": 1,
+  "cisco-catalyst-3750-48ps": 1, "cisco-catalyst-3550-48": 1, "cisco-2811": 1,
+  "dell-s3048-on": 1, "cisco-isr-4321": 1, "mikrotik-crs326-24g-2s": 1,
+};
+export const unitHeightByCategory = { /* výchozí */ "patch panel": 1, switch: 1, "L3 switch": 1,
+  router: 1, server: 2, AP: 1, PC: 1 };
+export function unitHeight(d: { templateID: string; category: DeviceCategory }): number
+```
+
+  `hyperv-host` (PC) nepatří do racku, jen na stůl; ve slotu ho `validate` odmítne.
+  Přesnost výšek (3750-48PS a 3560 jsou 1U) je z výrobců, ověřit u jiných modelů.
+
+### 6. Katalog pro základ skříně a stoly
+
+| Role | Šablona (`devices.json`) | Porty |
+|---|---|---|
+| patch panel | `patch-panel-24-cat6a` (:668) → nově `-2s` (web-only) | 24 (+24 zadních) |
+| switch pro VM | `netgear-fs726t` (24×100M + 2×Gi/SFP sdílené, bez konzole) | 26 + 2 SFP |
+| switch pro VM | `hp-procurve-2524` (24 + 2 mini-GBIC + Console) | 27 |
+| Switch 1–3 | `cisco-catalyst-2960-24` (24 Fa + 2 Gi + Console) | 27 |
+| Cisco 2811 ×3 | `cisco-2811` (2 Fa, HWIC/NME jen prázdné pozice, Console, Aux) | 4 |
+| PC na stole | `hyperv-host` (NIC Internet, NIC Rack, 2 vSwitch porty, kategorie `server`) | 4 |
+
+Všech 6 šablon v katalogu je; je nutné jen `-2s` panel. Vlastní VM v PC (Hyper-V vSwitch) je
+`hyperv-vswitch`. Na 6 skříní: 6 panelů, 6 switchů VM, 18× 2960, 18× 2811, 104 PC = ~152 zařízení.
+Výkon 2D plátna při tolika zařízeních ověřit už ve fázi 1 (`Načíst učebnu` = jedna undo skupina).
+
+### Datový model (`web/src/core/rack.ts`)
+
+```ts
+import type { DeviceCategory } from "./model";
+
+/** Volitelné pole `room` v projektu. Čisté JSON, žádné odkazy; deviceID = Device.id. */
+export interface LabRoom {
+  formatVersion: 1;
+  presetID: string;                 // "lab-707" – podle něj se najde geometrie místnosti
+  racks: Rack[];
+  floorBoxes: FloorBox[];
+  desks: Desk[];
+  outletMap: OutletMapping[];       // celé mapování na jednom místě, viz estimate
+  spares: string[];                 // inventář: zařízení v projektu bez slotu
+}
+export interface Rack {
+  id: string;                       // "IDF70.1"
+  wall: "north" | "south";
+  order: number;                    // pořadí zleva ve zdi
+  heightU: number;                  // odhad 22, ověřit z fotek
+  slots: RackSlot[];
+  top: string[];                    // volná zařízení na vrchu skříně (deviceID)
+}
+export interface RackSlot { u: number; deviceID: string }   // u = 1 nahoře; výška z unitHeight()
+export interface FloorBox { id: string; outlets: string[] }  // "PK1", ["70.01", …]
+export interface Desk { id: string; x: number; z: number; rotation: number;
+                        seats: { outlet?: string; deviceID?: string }[] }
+export interface OutletMapping { outlet: string; rackID: string; panelPort: number; estimate: boolean }
+
+export const unitHeight: (d: { templateID: string; category: DeviceCategory }) => number;
+export function validateRoom(room: LabRoom, deviceIDs: ReadonlySet<string>,
+                             heightOf: (id: string) => number): string[]; // Czech sentences
+export function freeSlots(rack: Rack, heightOf: (id: string) => number): { u: number; sizeU: number }[];
+export function placeInRack(room: LabRoom, rackID: string, u: number, deviceID: string, sizeU: number): LabRoom;
+export function takeFromRack(room: LabRoom, deviceID: string): LabRoom;   // → spares
+```
+
+Funkce jsou čisté (vrací nový `LabRoom`), zápis do projektu přes `store.setRoom` uvnitř
+`beginUndoGroup`. `deviceID` zařízení, které je v projektu, ale ve slotu není, = `spares`.
+`panelPort` je číslo portu N (přední i zadní). Zásuvka → PC kabel = `Link` PC(NIC Rack) ↔
+zadní port panelu N; patch kabel = `Link` přední port N ↔ switch.
+
+### Soubory fází
+
+| Fáze | Nové | Změněné |
+|---|---|---|
+| 1 | `core/rack.ts`, `core/lab-707.ts` (data, šablona `-2s`), `room3d/Room3DHost.tsx`, `room3d/scene.ts`, `room3d/front-texture.ts`, `test/core/rack.test.ts`, `test/core/lab-707.test.ts` | `core/model.ts` (`room?`), `core/project-io.ts` (read/write/repair), `core/store.ts` + `store-api.ts` (`setRoom`), `test/ui/fakes.ts`, `core/index.ts` (export), `ui/app-model.ts` (`room3d`), `ui/Toolbar.tsx`, `ui/App.tsx` (lazy), `package.json` + lock (`three`, `@types/three`), `test/core/serialization.test.ts`, `cli/sim/network-simulator.ts` + `core/patch-panels.ts` (collapse) + test |
+| 2 | `room3d/walk.ts`, `room3d/room-geometry.ts`, `room3d/desks.ts` | `lab-707.ts` (geometrie, stoly, PK), `scene.ts` |
+| 3 | `room3d/inventory.ts`, `room3d/Inventory.tsx` | `rack.ts`, `scene.ts`, `Room3DHost.tsx`, `ui/App.tsx` (klávesy) |
+| 4 | `room3d/cabling.ts`, `room3d/cables.ts` | `scene.ts`, `Room3DHost.tsx`, případně `cli/model-access.ts` (`portPeer` přes panel) |
+| 5 | screenshoty, README odkaz | `docs/3d-ucebna.md` (zbytek kapitol) |
+
+### Rizika
+
+- Velikost: `three` ~0,6 MB min; musí zůstat v lazy chunku (kontrola `npm run build`).
+- Pointer lock + globální `keydown` v `App.tsx` + `CanvasView` (`src/canvas/CanvasView.tsx:279`): při 3D se
+  `CanvasView` odpojí, ale Delete musí ošetřit i `App`. Pointer lock nejde v testech (jsdom není).
+- ~152 zařízení v jednom projektu: 2D plátno i simulace (`NetworkSimulator` se staví z celého
+  projektu) mohou zpomalit; měřit.
+- Projekt vytvořený ve 3D otevřený ve Swiftu ztratí `room` při uložení.
+- `Device.templateID` `-2s` není v katalogu: ověřit Inspector/`device-editor` (`grep templateID`
+  v `src/ui` nic kritického nenašel, ale nezkoušeno v UI).
+- Odhad mapy zásuvek je v `outletMap` označený `estimate: true`.
+
+### Otevřené otázky
+
+1. Přijmout dvě skupiny portů panelu (přední/zadní) a kolaps linků v simulátoru? Má se `-2s`
+   nabízet i v běžné paletě 2D (přidat do `devices.json` až po souhlasu se zásahem do Swiftu)?
+2. Má panel „vidět“ v CDP skutečného souseda (reálně ano), tj. změnit `ios-show.ts:509`?
+3. Je Cisco 2811 opravdu 1U ve skříni (modelová řada 2801/2811 je 1RU)? A výška skříní 22U?
+4. Smí Swift app při uložení zahodit pole `room`, nebo má dostat stejnou podporu?
+5. Kolik zařízení smí „Načíst učebnu 7.07“ vytvořit najednou (152) — nemá se základ vytvářet
+   líně (jen zobrazené skříně)?
+6. Hyper-V PC: jeden `hyperv-host` na místo, nebo i `hyperv-vswitch` VM jako zařízení?
+
+## Fáze 1a: implementace (data, preset, průchozí panel)
+
+Hotovo: `core/rack.ts`, `core/lab-707.ts`, `cli/sim/patch-panels.ts`, `Project.room?`, `store.setRoom`,
+menu Soubor → „Načíst učebnu 7.07“ (nový projekt + základ, vše 1 undo krok, pak `viewport.fit()`).
+Bez nové závislosti; 3D scéna a přepínač až ve fázi 1b.
+
+### Odchylky od návrhu
+
+- `placeInRack(room, rackID, u, deviceID, sizeU, heightOf)` má navíc `heightOf`: kolizi s ostatními
+  zařízeními ve skříni nejde zjistit bez jejich výšky (room ukládá jen `u`).
+  Zařízení, které už v místnosti je (slot, vrch, inventář), se přesune, ne zduplikuje.
+- `collapsePatchPanels` je v `cli/sim/patch-panels.ts` (ne v `core/`) a volá se na JEDNOM místě,
+  v konstruktoru `NetworkSimulator`. Platí tedy pro ping, traceroute i animaci.
+- Rozpoznání dvoustranného panelu: kategorie `patch panel`, skupina 0 a skupina 1 stejně velké,
+  port N skupiny 0 ↔ port N skupiny 1 (podle pořadí, ne podle názvu). Starý panel (1 skupina) se nemění.
+- `validateRoom` neodmítá PC ve skříni (`hyperv-host` má kategorii `server`, výška 2 U); kontrola
+  „co patří do racku“ přijde s vyndáváním ve fázi 3.
+- `repairProject` zatím slotům/spares s neexistujícím `deviceID` nesahá (`validateRoom` je ale hlásí).
+  Swift `room` při uložení zahodí (jak bylo v návrhu).
+
+### Zásuvka v simulaci
+
+Zásuvka není zařízení. Kabel PC → zásuvka se v projektu uloží jako `Link` PC (NIC Rack) → ZADNÍ port
+panelu `B_N`, kde N = `OutletMapping.panelPort` zásuvky (zásuvka je jen 3D „zkratka“ k tomuto portu).
+Patch kabel = `Link` přední port `F_N` → switch. `collapsePatchPanels` pak z dvojice udělá jeden
+link PC – switch. Řetěz přes víc panelů funguje; nekompletní dvojice = žádný link; stav linku:
+konec u PC z prvního kabelu, konec u switche z posledního; typ kabelu, poznámka, zpoždění a ztráta z prvního.
+Preset žádné linky nezakládá (kabeláž dělá hráč, fáze 4).
+
+### CDP / sousedé přes panel
+
+`portPeer` a CDP čtou skutečné linky, takže switch má za sousedy panel a ten se v `ios-show.ts:509`
+přeskakuje: **přes panel se CDP nezobrazí vůbec nikdo** (ani PC, ani druhý switch). Tak to zůstává
+(panel je pasivní; v reálu CDP proudí skrz, ale PC/server CDP stejně nevysílá). Hlídá test
+`test/cli/patch-panels.test.ts`. Stavy portů (up/down) fungují, protože sousedem je panel.
+
+### Mapa zásuvek (odhad, `estimate: true`)
+
+Zásuvky 70.01–70.104 v číselném pořadí plní panely IDF70.1, 70.2, 70.4, 70.5 po 16 (porty B1–B16).
+Zbylých 40 zásuvek (70.65–70.104) je PROPLETENÝCH mezi IDF70.3 a IDF70.6 (skříně u okna):
+sudé pozice na 70.3, liché na 70.6, každá po 20 (B1–B20). Celé v `lab707OutletMap()`; oprava = změna
+jedné funkce. Typ switche pro VM (střídavě Netgear FS726T / HP ProCurve 2524) je také odhad,
+poznamenaný v poznámce zařízení. Výška skříní 22 U (`defaultRackHeightU`) je odhad.
+
+### Rozmístění na 2D plátně
+
+Skříně jsou sloupce po 480 bodech (pořadí 70.6, 70.5, 70.4, 70.3, 70.2, 70.1), zařízení shora dolů po 130;
+14 PC pod nimi ve dvou řadách po 7.

@@ -11,6 +11,7 @@ import { Catalog } from "./catalog";
 import { cloneProtocols, isEmptyProtocols, protocolKeys, type DeviceProtocols } from "./protocols";
 import { hostnamePrefix, nextLinkStatus } from "./enums";
 import { EditError } from "./errors";
+import type { LabRoom } from "./rack";
 import type {
   Annotation,
   CableType,
@@ -528,6 +529,14 @@ export class ProjectStore implements ProjectStoreAPI {
     this.updateDevice(deviceID, (device) => {
       const { protocols: _old, ...rest } = device;
       return isEmptyProtocols(copy) ? rest : { ...rest, protocols: copy };
+    });
+  }
+
+  /** Sets (or with undefined removes) the 3D classroom data of the project; one undo step. */
+  setRoom(room: LabRoom | undefined): void {
+    this.mutate((draft) => {
+      if (room) draft.room = structuredClone(room);
+      else delete draft.room;
     });
   }
 

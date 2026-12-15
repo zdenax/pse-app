@@ -41,6 +41,7 @@ import type {
 } from "./model";
 import { projectFormatVersion } from "./model";
 import { cloneProtocols, isEmptyProtocols, readProtocols } from "./protocols";
+import type { Desk, FloorBox, LabRoom, OutletMapping, Rack } from "./rack";
 import { makePanelLayout, makePanelSection } from "./panel-layout";
 import {
   findBundle,
@@ -97,6 +98,7 @@ const readProject: Reader<Project> = (value, path) => {
   if (formatVersion > projectFormatVersion) {
     throw new EditError("newerFormat", { foundVersion: formatVersion, supportedVersion: projectFormatVersion });
   }
+  const room = optional(c, "room", path, readRoom);
   return {
     formatVersion,
     name: optional(c, "name", path, readString) ?? "",
@@ -106,6 +108,69 @@ const readProject: Reader<Project> = (value, path) => {
     annotations: optional(c, "annotations", path, readArray(readAnnotation)) ?? [],
     // Swift keeps nil for files that never stored a view mode and shows them physically.
     viewMode: optional(c, "viewMode", path, readEnum(viewModes)) ?? "physical",
+    ...(room ? { room } : {}),
+  };
+};
+
+const readRack: Reader<Rack> = (value, path) => {
+  const c = readObject(value, path);
+  return {
+    id: required(c, "id", path, readString),
+    wall: required(c, "wall", path, readEnum(["north", "south"] as const)),
+    order: optional(c, "order", path, readInt) ?? 0,
+    heightU: required(c, "heightU", path, readInt),
+    slots: optional(c, "slots", path, readArray((v, p) => {
+      const s = readObject(v, p);
+      return { u: required(s, "u", p, readInt), deviceID: required(s, "deviceID", p, readString) };
+    })) ?? [],
+    top: optional(c, "top", path, readArray(readString)) ?? [],
+  };
+};
+
+const readFloorBox: Reader<FloorBox> = (value, path) => {
+  const c = readObject(value, path);
+  return { id: required(c, "id", path, readString), outlets: optional(c, "outlets", path, readArray(readString)) ?? [] };
+};
+
+const readDesk: Reader<Desk> = (value, path) => {
+  const c = readObject(value, path);
+  return {
+    id: required(c, "id", path, readString),
+    x: required(c, "x", path, readDouble),
+    z: required(c, "z", path, readDouble),
+    rotation: optional(c, "rotation", path, readDouble) ?? 0,
+    seats: optional(c, "seats", path, readArray((v, p) => {
+      const s = readObject(v, p);
+      const seat: Desk["seats"][number] = {};
+      const outlet = optional(s, "outlet", p, readString);
+      const deviceID = optional(s, "deviceID", p, readString);
+      if (outlet !== undefined) seat.outlet = outlet;
+      if (deviceID !== undefined) seat.deviceID = deviceID;
+      return seat;
+    })) ?? [],
+  };
+};
+
+const readOutletMapping: Reader<OutletMapping> = (value, path) => {
+  const c = readObject(value, path);
+  return {
+    outlet: required(c, "outlet", path, readString),
+    rackID: required(c, "rackID", path, readString),
+    panelPort: required(c, "panelPort", path, readInt),
+    estimate: optional(c, "estimate", path, readBool) ?? false,
+  };
+};
+
+const readRoom: Reader<LabRoom> = (value, path) => {
+  const c = readObject(value, path);
+  return {
+    formatVersion: 1,
+    presetID: optional(c, "presetID", path, readString) ?? "",
+    racks: optional(c, "racks", path, readArray(readRack)) ?? [],
+    floorBoxes: optional(c, "floorBoxes", path, readArray(readFloorBox)) ?? [],
+    desks: optional(c, "desks", path, readArray(readDesk)) ?? [],
+    outletMap: optional(c, "outletMap", path, readArray(readOutletMapping)) ?? [],
+    spares: optional(c, "spares", path, readArray(readString)) ?? [],
   };
 };
 
@@ -269,6 +334,8 @@ export function projectJSON(project: Project): JSONObject {
       position: pointJSON(annotation.position),
     })),
     viewMode: project.viewMode,
+    // Absent for projects without a 3D room, so those files stay byte-identical.
+    room: project.room ? (project.room as unknown as JSONObject) : undefined,
   };
 }
 

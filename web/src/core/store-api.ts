@@ -3,6 +3,7 @@
 // undo step (or part of one inside beginUndoGroup/endUndoGroup), marks the project dirty and
 // leaves the project untouched when it throws. Operations that change nothing record no step.
 
+import type { LabRoom } from "./rack";
 import type {
   Annotation,
   CableType,
@@ -94,6 +95,7 @@ export interface ProjectStoreAPI {
   renameDevice(id: string, hostname: string): void;
   setDeviceNote(id: string, note: string): void;
   setVLANs(deviceID: string, vlans: VLANEntry[]): void;
+  setRoom(room: LabRoom | undefined): void;
   setPosition(deviceID: string, to: Point): void;
   snap(point: Point): Point;
 

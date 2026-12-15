@@ -2,6 +2,7 @@
 // FakeStore implements ProjectStoreAPI with plain snapshots for undo; FakeSession implements
 // ConsoleSession with a tiny scripted IOS-like command set.
 
+import type { LabRoom } from "../../src/core/rack";
 import type {
   Annotation,
   CableType,
@@ -402,6 +403,13 @@ export class FakeStore implements ProjectStoreAPI {
   setVLANs(deviceID: string, vlans: VLANEntry[]): void {
     this.mutate((draft) => {
       this.device(draft, deviceID).vlans = clone(vlans);
+    });
+  }
+
+  setRoom(room: LabRoom | undefined): void {
+    this.mutate((draft) => {
+      if (room) draft.room = clone(room);
+      else delete draft.room;
     });
   }
 

@@ -4,6 +4,7 @@
 
 import type { DeviceEditorRequest } from "./device-editor-model";
 import type { Device } from "../core/model";
+import { loadLab707 } from "../core/lab-707";
 import type { ProjectStoreAPI } from "../core/store-api";
 import { ConsoleManager, type Area, type ConsoleBackend } from "./console-manager";
 import { plural, withExtension, withoutExtension } from "./czech";
@@ -303,6 +304,16 @@ export class AppModel {
     this.store.newProject();
     this.fileHandle = null;
     this.viewport.set(1, { x: 0, y: 0 });
+    this.changed();
+  }
+
+  /** A new project with the base of the classroom 7.07 / 7.09 (cabinets, PCs, fixed wiring data). */
+  loadLab707(): void {
+    if (!this.confirmDiscardingChanges()) return;
+    this.store.newProject();
+    this.fileHandle = null;
+    this.perform("Učebnu 7.07 nelze načíst", () => loadLab707(this.store));
+    this.viewport.fit();
     this.changed();
   }
 
