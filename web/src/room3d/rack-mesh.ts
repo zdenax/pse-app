@@ -96,10 +96,12 @@ export interface DeviceMeshInfo {
   deviceID: string;
   hostname: string;
   model: string;
+  /** Where it stands, for the tooltip ("IDF70.1, pozice U3", "stůl S3, PK2"). */
+  location: string;
   rackID: string;
   u: number;
   sizeU: number;
-  /** Size of the box, for outlines. */
+  /** Size of the box (w, h, d); the front is the +z side, the hover frame lies in it. */
   size: [number, number, number];
 }
 
@@ -138,6 +140,7 @@ export function buildDeviceMesh(
     deviceID: device.id,
     hostname: device.hostname,
     model: `${device.vendor} ${device.model}`.trim(),
+    location: `${p.id}, pozice U${u}${sizeU > 1 ? `–U${u + sizeU - 1}` : ""}`,
     rackID: p.id,
     u,
     sizeU,

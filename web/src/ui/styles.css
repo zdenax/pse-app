@@ -2113,6 +2113,57 @@ textarea.text-field {
 .room3d-host {
   position: absolute;
   inset: 0;
+  outline: none;
+}
+
+.room3d-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  pointer-events: none;
+}
+
+.room3d-crosshair::before,
+.room3d-crosshair::after {
+  content: "";
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 2px #000;
+}
+
+.room3d-crosshair::before {
+  left: 8px;
+  top: 0;
+  width: 2px;
+  height: 18px;
+}
+
+.room3d-crosshair::after {
+  left: 0;
+  top: 8px;
+  width: 18px;
+  height: 2px;
+}
+
+.room3d-mode {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 2;
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: var(--radius-sm);
+  background: rgba(20, 24, 30, 0.8);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.room3d-mode[aria-pressed="true"] {
+  background: rgba(255, 122, 26, 0.9);
 }
 
 .room3d-empty {

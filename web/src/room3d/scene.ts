@@ -8,11 +8,12 @@ import {
   CanvasTexture,
   CylinderGeometry,
   DirectionalLight,
-  EdgesGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
   Group,
   HemisphereLight,
   LineBasicMaterial,
-  LineSegments,
+  LineLoop,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -20,12 +21,15 @@ import {
   RepeatWrapping,
   SRGBColorSpace,
   Scene,
+  Vector3,
   type Material,
+  type Object3D,
   type Raycaster,
 } from "three";
 import type { Project } from "../core/model";
 import { Bag } from "./bag";
-import { baseCabinet, rackPlacements, rod, roomSize, type RackPlacement } from "./layout";
+import { buildClassroomShell, buildFurniture, tileCanvas } from "./classroom-mesh";
+import { baseCabinet, deskPlacements, rackPlacements, rod, roomSize, type RackPlacement } from "./layout";
 import {
   buildDeviceMesh,
   buildRackFrame,
@@ -46,8 +50,12 @@ export class RoomScene {
   private readonly devices = new Group();
   private readonly racks = new Group();
   private readonly byID = new Map<string, Mesh>();
-  private readonly hoverOutline: LineSegments;
-  private readonly selectionOutline: LineSegments;
+  private readonly furniture = new Group();
+  private readonly hoverOutline: LineLoop;
+  private readonly selectionOutline: LineLoop;
+  /** Solid things (walls, cabinets, desk tops) that hide a device from a ray. */
+  private occluders: Object3D[] = [];
+  private wallOccluders: Object3D[] = [];
   private signature = "";
   private hoverID: string | null = null;
   private selectedID: string | null = null;
@@ -55,11 +63,14 @@ export class RoomScene {
   constructor(private readonly anisotropy = 1) {
     this.assets = createRackAssets(this.shell);
     this.buildShell();
-    this.scene.add(this.racks, this.devices);
-    const edges = this.shell.add(new EdgesGeometry(new BoxGeometry(1, 1, 1)));
+    this.wallOccluders = buildClassroomShell(this.scene, this.shell, anisotropy);
+    this.scene.add(this.racks, this.devices, this.furniture);
+    // A unit rectangle in the plane of the device front; scaled to the face when shown.
+    const rect = this.shell.add(new BufferGeometry());
+    rect.setAttribute("position", new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     const line = (color: number) => {
       const material = this.shell.add(new LineBasicMaterial({ color, depthTest: false }));
-      const outline = new LineSegments(edges, material);
+      const outline = new LineLoop(rect, material);
       outline.renderOrder = 10;
       outline.visible = false;
       this.scene.add(outline);
@@ -86,11 +97,20 @@ export class RoomScene {
           }).join(";"))
           .join("|")
       : "";
-    if (sig === this.signature) return false;
-    this.signature = sig;
+    const deskSig = room
+      ? "#" + room.floorBoxes.map((b) => `${b.id}:${b.outlets.length}`).join(",") +
+        deskPlacements(room).map((d) => {
+          const dev = d.deviceID ? byDevice.get(d.deviceID) : undefined;
+          return `${d.id}=${dev ? `${dev.id},${dev.hostname},${dev.templateID}` : "?"}`;
+        }).join(";")
+      : "";
+    if (sig + deskSig === this.signature) return false;
+    this.signature = sig + deskSig;
     this.dynamic.dispose();
     this.devices.clear();
     this.racks.clear();
+    this.furniture.clear();
+    this.occluders = [];
     this.byID.clear();
     this.hoverID = null;
     if (room) {
@@ -105,6 +125,13 @@ export class RoomScene {
           this.byID.set(device.id, mesh);
         }
       }
+      const { group, pcs, occluders } = buildFurniture(room, byDevice, this.assets, this.dynamic, this.anisotropy);
+      this.furniture.add(group);
+      for (const pc of pcs) {
+        this.devices.add(pc);
+        this.byID.set((pc.userData as DeviceMeshInfo).deviceID, pc);
+      }
+      this.occluders.push(...occluders);
     }
     this.applyOutlines();
     return true;
@@ -128,10 +155,12 @@ export class RoomScene {
     return (this.byID.get(id)?.userData as DeviceMeshInfo | undefined) ?? null;
   }
 
-  /** Id of the nearest device under the ray, or null. */
+  /** Id of the nearest device under the ray, or null (a wall, cabinet or desk top in front of it hides it). */
   pick(raycaster: Raycaster): string | null {
     const hit = raycaster.intersectObjects(this.devices.children, false)[0];
-    return hit ? (hit.object.userData as DeviceMeshInfo).deviceID : null;
+    if (!hit) return null;
+    const blocker = raycaster.intersectObjects([...this.wallOccluders, ...this.occluders], false)[0];
+    return blocker && blocker.distance < hit.distance ? null : (hit.object.userData as DeviceMeshInfo).deviceID;
   }
 
   private applyOutlines(): void {
@@ -140,10 +169,11 @@ export class RoomScene {
       for (const m of this.byID.values()) faceMaterial(m).emissive.setHex(0x000000);
       outline.visible = !!mesh;
       if (!mesh) continue;
+      // Thin frame in the plane of the front only (the +z side of the box).
       const [w, h, d] = (mesh.userData as DeviceMeshInfo).size;
-      outline.position.copy(mesh.position);
+      outline.position.copy(mesh.localToWorld(new Vector3(0, 0, d / 2 + 0.004)));
       outline.rotation.copy(mesh.rotation);
-      outline.scale.set(w + 0.01, h + 0.008, d + 0.01);
+      outline.scale.set(w + 0.012, h + 0.012, 1);
     }
     const lit = this.hoverID ? this.byID.get(this.hoverID) : undefined;
     if (lit) faceMaterial(lit).emissive.setHex(0x3a3a3a);
@@ -153,6 +183,7 @@ export class RoomScene {
     this.dynamic.dispose();
     this.shell.dispose();
     this.devices.clear();
+    this.furniture.clear();
     this.byID.clear();
     this.scene.clear();
   }
@@ -171,7 +202,7 @@ export class RoomScene {
     };
     const standard = (color: number, roughness = 0.9) => bag.add(new MeshStandardMaterial({ color, roughness }));
 
-    const floorTex = bag.add(new CanvasTexture(tileCanvas()));
+    const floorTex = bag.add(new CanvasTexture(tileCanvas("#8a8d90", "#6a6d70")));
     floorTex.colorSpace = SRGBColorSpace;
     floorTex.wrapS = floorTex.wrapT = RepeatWrapping;
     floorTex.repeat.set(L / 0.5, W / 0.5);
@@ -180,7 +211,7 @@ export class RoomScene {
     plane(L, W, standard(colors.ceiling), L / 2, H, W / 2, Math.PI / 2);
     const wall = standard(colors.wall);
     plane(L, H, wall, L / 2, H / 2, 0); // north
-    plane(L, H, wall, L / 2, H / 2, W, 0, Math.PI); // south
+    // The south wall (door to 7.07) is built with the classroom (buildClassroomShell).
     plane(W, H, wall, 0, H / 2, W / 2, 0, Math.PI / 2); // west, window
     plane(W, H, wall, L, H / 2, W / 2, 0, -Math.PI / 2); // east, door
 
@@ -197,7 +228,7 @@ export class RoomScene {
       bar.position.set(0.02, y, z);
       this.scene.add(bar);
     }
-    plane(0.9, 2.05, standard(0x6b5a48, 0.7), L - 0.01, 1.025, W / 2, 0, -Math.PI / 2);
+    plane(0.9, 2.05, standard(0x4a3a30, 0.7), L - 0.01, 1.025, W / 2, 0, -Math.PI / 2); // door to the corridor (prop)
 
     // Ceiling light panels.
     const lamp = bag.add(new MeshBasicMaterial({ color: 0xffffff }));
@@ -229,17 +260,3 @@ export class RoomScene {
     }
   }
 }
-
-/** One grey floor tile with a darker joint (repeated by the texture). */
-function tileCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 64;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#8a8d90";
-  ctx.fillRect(0, 0, 64, 64);
-  ctx.strokeStyle = "#6a6d70";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(0, 0, 64, 64);
-  return canvas;
-}
-

@@ -45,6 +45,8 @@ export interface FaceRect {
 export interface FacePort extends FaceRect {
   connector: ConnectorType;
   name: string;
+  /** Number printed above the port (patch panels only), like on the real panel. */
+  number?: string;
 }
 
 export interface FaceLayout {
@@ -60,25 +62,32 @@ export interface FaceLayout {
 }
 
 const labelFraction = 0.16;
-const pad = 6;
+const padBase = 6;
 
 /** Patch panels show their front (row 0) only; the back ports are behind the cabinet. */
 function frontOnly(device: Pick<Device, "category">): boolean {
   return device.category === "patch panel";
 }
 
+/** Patch panels get a twice as large texture: the port numbers above the ports must stay readable close up. */
+const faceScale = (device: Pick<Device, "category">): number => (frontOnly(device) ? 2 : 1);
+
 export function faceSize(device: Pick<Device, "templateID" | "category">): { width: number; height: number } {
-  return { width: faceWidthPx, height: faceHeightPerUnitPx * unitHeight(device) };
+  const k = faceScale(device);
+  return { width: faceWidthPx * k, height: faceHeightPerUnitPx * unitHeight(device) * k };
 }
 
 export function layoutFace(device: Device): FaceLayout {
   const { width, height } = faceSize(device);
   const grid = devicePanelGrid(device);
+  const pad = padBase * faceScale(device);
   const rows = frontOnly(device) ? 1 : Math.max(1, grid.rows);
   const zoneX = Math.round(width * labelFraction) + pad;
   const zoneW = width - zoneX - pad;
   const zoneH = height - 2 * pad;
-  const cell = Math.min(zoneW / Math.max(1, grid.width), zoneH / rows);
+  // A patch panel shows its front section only, so the front ports may use the whole width.
+  const gridWidth = frontOnly(device) ? (grid.sections[0]?.width ?? grid.width) : grid.width;
+  const cell = Math.min(zoneW / Math.max(1, gridWidth), zoneH / rows);
   // Centre the ports block vertically and keep it at the left edge of its zone.
   const top = pad + (zoneH - cell * rows) / 2;
   const ports: FacePort[] = [];
@@ -87,14 +96,17 @@ export function layoutFace(device: Device): FaceLayout {
     if (!slot || (frontOnly(device) && slot.row !== 0)) return;
     const sfp = port.connector !== "RJ45" && port.connector !== "console" && port.connector !== "mgmt";
     const w = cell * (sfp ? 0.86 : 0.8);
-    const h = cell * (sfp ? 0.5 : 0.7);
+    const h = cell * (sfp ? 0.5 : frontOnly(device) ? 0.5 : 0.7);
+    // On a patch panel the ports sit in the lower part of the cell, the number above them.
+    const y = top + slot.row * cell + (frontOnly(device) ? cell - h - cell * 0.08 : (cell - h) / 2);
     ports.push({
       x: zoneX + slot.x * cell + (cell - w) / 2,
-      y: top + slot.row * cell + (cell - h) / 2,
+      y,
       w,
       h,
       connector: port.connector,
       name: port.name,
+      ...(frontOnly(device) ? { number: port.name.replace(/^\D+/, "") } : {}),
     });
   });
   const plates = grid.sections
@@ -137,7 +149,8 @@ export function drawFace(ctx: CanvasRenderingContext2D, layout: FaceLayout): voi
   ctx.fillRect(0, height - 2, width, 2);
   ctx.fillStyle = style.text;
   ctx.textBaseline = "middle";
-  const fontPx = Math.max(12, Math.min(26, layout.labelZone.w / Math.max(6, layout.hostname.length) * 1.7));
+  const scale = width / faceWidthPx;
+  const fontPx = Math.max(12, Math.min(26, layout.labelZone.w / scale / Math.max(6, layout.hostname.length) * 1.7)) * scale;
   ctx.font = `600 ${fontPx}px sans-serif`;
   ctx.fillText(layout.hostname, layout.labelZone.x, layout.labelZone.y + layout.labelZone.h / 2, layout.labelZone.w);
   for (const plate of layout.plates) {
@@ -147,6 +160,16 @@ export function drawFace(ctx: CanvasRenderingContext2D, layout: FaceLayout): voi
   for (const port of layout.ports) {
     ctx.fillStyle = connectorColor[port.connector] ?? style.port;
     ctx.fillRect(port.x, port.y, port.w, port.h);
+    if (port.number) {
+      ctx.strokeStyle = "#8a8d93"; // metal rim of the port
+      ctx.lineWidth = Math.max(1, port.w * 0.05);
+      ctx.strokeRect(port.x, port.y, port.w, port.h);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 ${Math.round(port.w * 0.7)}px sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillText(port.number, port.x + port.w / 2, port.y - port.w * 0.38, port.w * 1.1);
+      ctx.textAlign = "start";
+    }
     if (connectorColor[port.connector] === undefined) {
       ctx.fillStyle = "rgba(255,255,255,0.35)"; // contacts
       ctx.fillRect(port.x + port.w * 0.2, port.y + port.h * 0.65, port.w * 0.6, Math.max(1, port.h * 0.12));
