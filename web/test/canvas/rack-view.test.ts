@@ -262,25 +262,147 @@ describe("canvas input with cabinets", () => {
     expect(line.end).toEqual(portAt("IDF70.2-PP", "F3"));
   });
 
-  test("devices in a cabinet cannot be moved, loose ones can", () => {
-    const { store, folding, input, device, click } = setup();
-    const loose = store.addDevice("cisco-2811", { x: 2500, y: 300 });
-    folding.toggle("rack:IDF70.6");
-    const inRack = device("IDF70.6-R1");
-    const drag = (id: string) => {
-      const { iconRect } = input.scene.node(id)!;
-      const at = { x: iconRect.x + 5, y: iconRect.y + 5 };
-      click(at);
-      input.pointerDown(at, { clickCount: 1, extending: false, panModifier: false });
-      input.pointerDragged({ x: at.x + 30, y: at.y + 40 });
-      input.pointerUp({ x: at.x + 30, y: at.y + 40 });
+  describe("putting devices into cabinets", () => {
+    const slots = (l: ReturnType<typeof setup>, rackID: string) =>
+      Object.fromEntries(
+        l.store.project.room!.racks.find((r) => r.id === rackID)!.slots.map((s) => [l.store.project.devices.find((d) => d.id === s.deviceID)!.hostname, s.u]),
+      );
+    const iconOf = (l: ReturnType<typeof setup>, id: string) => {
+      const { iconRect } = l.input.scene.node(id)!;
+      return { x: iconRect.x + 5, y: iconRect.y + 5 };
     };
-    drag(inRack.id);
-    store.select({ kind: "device", id: inRack.id });
-    expect(input.nudge(1, 0)).toBe(false);
-    expect(findDevice(store.project, inRack.id)!.position).toEqual(inRack.position);
-    drag(loose.id);
-    expect(findDevice(store.project, loose.id)!.position).toEqual({ x: 2530, y: 340 });
+    const rowOf = (l: ReturnType<typeof setup>, rackID: string, u: number) => {
+      const { rect } = l.input.scene.card(`rack:${rackID}`)!.units.find((unit) => unit.u === u)!;
+      return { x: rect.x + 60, y: rect.y + rect.height / 2 };
+    };
+    const drag = (l: ReturnType<typeof setup>, from: { x: number; y: number }, to: { x: number; y: number }, drop = true) => {
+      l.input.pointerDown(from, { clickCount: 1, extending: false, panModifier: false });
+      l.input.pointerDragged({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 });
+      l.input.pointerDragged(to);
+      if (drop) l.input.pointerUp(to);
+    };
+    const free = 12; // PP, VM switch, 3 switches and 3 routers are in U1...U8
+
+    test("from the palette: the unit under the pointer, folded or not, one undo step", () => {
+      const l = setup();
+      const { store, input, folding } = l;
+      const before = store.project;
+      folding.toggle("rack:IDF70.1");
+      input.dragOver(rowOf(l, "IDF70.1", free), "cisco-2811");
+      expect(input.rackDrop).toMatchObject({ rackID: "IDF70.1", u: free });
+      expect(input.dropGhost).toBeNull();
+      expect(input.drop(rowOf(l, "IDF70.1", free), "cisco-2811")).toBe(true);
+      const added = store.project.devices.at(-1)!;
+      expect(slots(l, "IDF70.1")[added.hostname]).toBe(free);
+      expect(store.selection).toEqual([{ kind: "device", id: added.id }]);
+      expect(input.rackDrop).toBeNull();
+      store.undo();
+      expect(store.project).toEqual(before);
+
+      // An occupied unit gives way to the nearest free one; a server takes two units.
+      input.drop(rowOf(l, "IDF70.1", 1), "generic-server");
+      expect(slots(l, "IDF70.1")[store.project.devices.at(-1)!.hostname]).toBe(9);
+      const folded = input.scene.card("rack:IDF70.2")!.frame;
+      input.drop({ x: folded.x + 100, y: folded.y + 10 }, "cisco-2811");
+      expect(slots(l, "IDF70.2")[store.project.devices.at(-1)!.hostname]).toBe(9);
+    });
+
+    test("a full cabinet refuses; a PC goes beside the cards as before", () => {
+      const l = setup();
+      const { store, input } = l;
+      const room = store.project.room!;
+      store.setRoom({ ...room, racks: room.racks.map((r) => ({ ...r, heightU: 8 })) });
+      const at = l.inCard("rack:IDF70.1");
+      input.dragOver(at, "cisco-2811");
+      expect(input.rackDrop!.u).toBeNull();
+      const before = store.project;
+      expect(input.drop(at, "cisco-2811")).toBe(false);
+      expect(input.feedback).toContain("není 1 U volného místa");
+      expect(store.project).toBe(before);
+      const cards = input.scene.cards.map((card) => card.frame);
+      expect(input.drop(at, "generic-pc")).toBe(true);
+      expect(store.project.room).toBe(before.room);
+      // It lands right of IDF70.1, which stays where it was.
+      expect(input.scene.cards[0].frame).toEqual(cards[0]);
+      expect(input.scene.node(store.project.devices.at(-1)!.id)!.bounds.x).toBeGreaterThan(maxX(cards[0]));
+    });
+
+    test("a loose device is dragged in, keeps its cables and its place of the logical view", () => {
+      const l = setup();
+      const { store, input, folding, device } = l;
+      const loose = store.addDevice("cisco-2811", { x: 2500, y: 300 });
+      store.connect(port(loose, "Fa0/0"), port(device("IDF70.1-SW1"), "Fa0/1"));
+      folding.toggle("rack:IDF70.1");
+      const before = store.project;
+      drag(l, iconOf(l, loose.id), rowOf(l, "IDF70.1", free));
+      expect(slots(l, "IDF70.1")[loose.hostname]).toBe(free);
+      expect(store.project.links).toEqual(before.links);
+      expect(findDevice(store.project, loose.id)!.position).toEqual(loose.position);
+      store.undo();
+      expect(store.project).toEqual(before);
+      drag(l, iconOf(l, loose.id), { x: 2535, y: 345 });
+      expect(slots(l, "IDF70.1")[loose.hostname]).toBeUndefined();
+      expect(input.interaction.kind).toBe("idle");
+    });
+
+    test("a switch moves within its cabinet, to another one and out; its fixed console cable follows", () => {
+      const l = setup();
+      const { store, folding, device } = l;
+      folding.toggle("rack:IDF70.1");
+      folding.toggle("rack:IDF70.3");
+      const sw = device("IDF70.1-SW1");
+      const console = () => {
+        const link = store.project.links.find((x) => [x.a, x.b].some((e) => e.deviceID === sw.id && e.portID === port(sw, "Console").portID));
+        const far = link && (link.a.deviceID === sw.id ? link.b : link.a);
+        return far && store.project.devices.find((d) => d.id === far.deviceID)!.hostname;
+      };
+      const links = store.project.links;
+      drag(l, iconOf(l, sw.id), rowOf(l, "IDF70.1", free));
+      expect(slots(l, "IDF70.1")[sw.hostname]).toBe(free);
+      expect(store.project.links).toEqual(links);
+
+      // IDF70.3 has its own three switches on the panel: no console port is left there.
+      store.removeDevices([device("IDF70.3-SW1").id]);
+      drag(l, iconOf(l, sw.id), rowOf(l, "IDF70.3", free));
+      expect(slots(l, "IDF70.3")[sw.hostname]).toBe(free);
+      expect(console()).toBe("IDF70.3-PP");
+
+      // Put down at the edge of the cabinet: the device makes way, not the cabinet.
+      const before = store.project;
+      const card = l.input.scene.card("rack:IDF70.3")!.frame;
+      drag(l, iconOf(l, sw.id), { x: maxX(card) + 3, y: card.y + 300 });
+      expect(l.input.scene.card("rack:IDF70.3")!.frame.x).toBe(card.x);
+      expect(l.input.scene.node(sw.id)!.bounds.x).toBeGreaterThan(maxX(l.input.scene.card("rack:IDF70.3")!.frame));
+      store.undo();
+      expect(store.project).toEqual(before);
+
+      drag(l, iconOf(l, sw.id), { x: 2700, y: 2700 });
+      expect(store.project.room!.racks.flatMap((r) => r.slots).some((s) => s.deviceID === sw.id)).toBe(false);
+      expect(findDevice(store.project, sw.id)!.position).toEqual(store.snap({ x: 2700, y: 2700 }));
+      expect(console()).toBeUndefined();
+      store.undo();
+      expect(console()).toBe("IDF70.3-PP");
+    });
+
+    test("Esc, a desk and a click change nothing; a PC stays at its desk; arrows do not move what is in a cabinet", () => {
+      const l = setup();
+      const { store, input, folding, device, click } = l;
+      folding.toggle("rack:IDF70.1");
+      folding.toggle("desk:S1");
+      const r1 = device("IDF70.1-R1");
+      const before = store.project;
+      click(iconOf(l, r1.id));
+      drag(l, iconOf(l, r1.id), rowOf(l, "IDF70.1", free), false);
+      expect(input.rackDrop!.u).toBe(free);
+      input.cancelCurrentOperation();
+      expect(input.rackDrop).toBeNull();
+      input.pointerUp(rowOf(l, "IDF70.1", free));
+      drag(l, iconOf(l, r1.id), l.inCard("desk:S2"));
+      drag(l, iconOf(l, device("PC01").id), rowOf(l, "IDF70.1", free));
+      store.select({ kind: "device", id: r1.id });
+      expect(input.nudge(1, 0)).toBe(false);
+      expect(store.project).toBe(before);
+    });
   });
 
   test("folding deselects what it hides; a device selected elsewhere unfolds its cabinet", () => {

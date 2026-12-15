@@ -21,3 +21,4 @@ export * from "./rack";
 export * from "./lab-707";
 export * from "./lab-pc";
 export * from "./desk-panel";
+export * from "./rack-moves";

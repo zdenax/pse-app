@@ -546,6 +546,11 @@ export class DiagramScene {
     return card && !card.expanded ? card : undefined;
   }
 
+  /** The card the device stands in, folded or not. */
+  cardOf(deviceID: string): RackCard | undefined {
+    return this.racks?.cardOf.get(deviceID);
+  }
+
   card(id: string): RackCard | undefined {
     return this.cards.find((card) => card.group.id === id);
   }

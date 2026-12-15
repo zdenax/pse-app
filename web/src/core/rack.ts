@@ -124,8 +124,21 @@ export function freeSlots(rack: Rack, heightOf: Heights): { u: number; sizeU: nu
   return result;
 }
 
+/**
+ * First unit of the free place nearest to height `at` for a device of `sizeU`; null when the rack has none.
+ * `at` is in units from the top of unit 1 (2.5 = the middle of unit 3), the device is centred on it.
+ */
+export function nearestFreeSlot(rack: Rack, at: number, sizeU: number, heightOf: Heights): number | null {
+  const exact = at - sizeU / 2 + 1;
+  const free = freeSlots(rack, heightOf)
+    .filter((run) => run.sizeU >= sizeU)
+    .map((run) => Math.min(run.u + run.sizeU - sizeU, Math.max(run.u, Math.round(exact))))
+    .sort((a, b) => Math.abs(a - exact) - Math.abs(b - exact));
+  return free[0] ?? null;
+}
+
 /** Removes the device from every slot, rack top and the inventory. */
-function without(room: LabRoom, deviceID: string): LabRoom {
+export function removeFromRoom(room: LabRoom, deviceID: string): LabRoom {
   return {
     ...room,
     racks: room.racks.map((rack) => ({
@@ -155,7 +168,7 @@ export function placeInRack(
   if (!Number.isInteger(u) || !Number.isInteger(sizeU) || u < 1 || sizeU < 1 || u + sizeU - 1 > target.heightU) {
     throw new Error(`Zařízení (${sizeU} U) se od pozice ${u} do skříně ${rackID} (${target.heightU} U) nevejde.`);
   }
-  const base = without(room, deviceID);
+  const base = removeFromRoom(room, deviceID);
   const rack = base.racks.find((item) => item.id === rackID)!;
   for (const slot of rack.slots) {
     if (u < slot.u + heightOf(slot.deviceID) && slot.u < u + sizeU) {
@@ -173,13 +186,13 @@ export function placeInRack(
 /** Lays the device on top of the rack, above those already there (it is moved when already in the room). */
 export function placeOnTop(room: LabRoom, rackID: string, deviceID: string): LabRoom {
   if (!room.racks.some((rack) => rack.id === rackID)) throw new Error(`Skříň ${rackID} neexistuje.`);
-  const base = without(room, deviceID);
+  const base = removeFromRoom(room, deviceID);
   return { ...base, racks: base.racks.map((rack) => (rack.id === rackID ? { ...rack, top: [...rack.top, deviceID] } : rack)) };
 }
 
 /** The device leaves its slot (or the rack top) and goes to the inventory. */
 export function takeFromRack(room: LabRoom, deviceID: string): LabRoom {
-  const base = without(room, deviceID);
+  const base = removeFromRoom(room, deviceID);
   return { ...base, spares: [...base.spares, deviceID] };
 }
 

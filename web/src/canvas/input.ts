@@ -6,7 +6,8 @@
 // Gesture scheme:
 //  click                      select device / cable / note; click a free port to start or finish a cable
 //  Shift- or Cmd-click        toggle in the selection
-//  drag an object             move the whole selection (one undo step)
+//  drag an object             move the whole selection (one undo step); onto a cabinet: into its free unit
+//  drag a device in a cabinet move it to another unit or cabinet, or out of the room
 //  drag on empty canvas       rubber-band selection (Shift / Cmd adds to the selection)
 //  scroll (two fingers/wheel) pan
 //  Cmd/Ctrl-scroll, pinch     zoom around the pointer
@@ -15,14 +16,16 @@
 //  Esc                        cancel drag, cabling or selection;   Delete: remove the selection
 //  arrow keys                 nudge the selection by one grid step
 
-import type { LinkEnd, PortRef } from "../core/model";
+import type { Device, LinkEnd, PortRef } from "../core/model";
 import { cableTypes, linkEnds, linkStatuses } from "../core/enums";
 import { linkAt, linkDevicePairKey, linkStatus, sameRef } from "../core/project";
+import { addToRack, noPlace, putInRack, takeOutOfRoom } from "../core/rack-moves";
 import type { ProjectStoreAPI, SelectionItem } from "../core/store-api";
 import { makeDevice } from "../core/template";
 import { trimWhitespaceAndNewlines } from "../core/util";
-import { rectFromCorners, type Point, type Rect } from "./geom";
+import { containsPoint, rectFromCorners, type Point, type Rect } from "./geom";
 import { NodeGeometry } from "./panel-geometry";
+import { rackDropAt, shiftBesideCard, type RackDrop } from "./rack-view";
 import { emptyHit, hitDeviceID, hitsEqual, type CanvasHit, type DiagramScene } from "./scene";
 import { CanvasStrings, cableName, capitalized, portTitle, statusName } from "./strings";
 
@@ -80,6 +83,8 @@ export type Interaction =
     }
   /** Moving the selection; `store.beginDrag()` is open. */
   | { kind: "draggingItems"; startCanvas: Point }
+  /** A device from a cabinet (or the inventory); nothing changes until it is put down. */
+  | { kind: "draggingRacked"; deviceID: string }
   | { kind: "rubberBand"; startCanvas: Point; currentCanvas: Point; base: SelectionItem[] }
   | { kind: "panning"; lastView: Point };
 
@@ -186,6 +191,7 @@ export class CanvasInput {
   private _rejectedPort: PortRef | null = null;
   private rejectedGeneration = 0;
   private _dropGhost: NodeGeometry | null = null;
+  private _rackDrop: RackDrop | null = null;
   private _editing: EditSession | null = null;
   private isFinishingEdit = false;
   private _feedback: string | null = null;
@@ -273,6 +279,11 @@ export class CanvasInput {
   /** Outline of the device that a palette drag would drop. */
   get dropGhost(): NodeGeometry | null {
     return this._dropGhost;
+  }
+
+  /** The units of a cabinet where the dragged device would go. */
+  get rackDrop(): RackDrop | null {
+    return this._rackDrop;
   }
 
   get editing(): EditSession | null {
@@ -422,6 +433,12 @@ export class CanvasInput {
             x: canvas.x - interaction.startCanvas.x,
             y: canvas.y - interaction.startCanvas.y,
           });
+          this.aimDraggedAt(canvas);
+        } else if (!interaction.extending && this.rackedDevice(interaction.hit)) {
+          const { id } = this.rackedDevice(interaction.hit)!;
+          this.store.select({ kind: "device", id });
+          this._interaction = { kind: "draggingRacked", deviceID: id };
+          this.aimRackedAt(id, canvas);
         } else {
           this._interaction = {
             kind: "rubberBand",
@@ -444,6 +461,10 @@ export class CanvasInput {
           x: canvas.x - interaction.startCanvas.x,
           y: canvas.y - interaction.startCanvas.y,
         });
+        this.aimDraggedAt(canvas);
+        break;
+      case "draggingRacked":
+        this.aimRackedAt(interaction.deviceID, canvas);
         break;
       case "rubberBand":
         this._interaction = { ...interaction, currentCanvas: canvas };
@@ -459,7 +480,9 @@ export class CanvasInput {
 
   pointerUp(viewPoint: Point): void {
     const finished = this._interaction;
+    const rackDrop = this._rackDrop;
     this._interaction = { kind: "idle" };
+    this.clearDrop();
     switch (finished.kind) {
       case "pressed": {
         const hit = finished.hit;
@@ -488,8 +511,30 @@ export class CanvasInput {
         }
         break;
       }
-      case "draggingItems":
+      case "draggingItems": {
+        const device = this.isGrouping ? this.draggedDevice : null;
+        if (device && !rackDrop) {
+          const { x, y } = this.viewport.canvasPoint(viewPoint);
+          const aside = this.besideCards(device, device.position).x - device.position.x;
+          if (aside > 0) this.store.drag(this.movableSelection, { x: x - finished.startCanvas.x + aside, y: y - finished.startCanvas.y });
+        } else if (device && rackDrop) {
+          this.perform(() => {
+            // The logical view keeps the place it had; a refusal puts it back there, too.
+            this.store.drag(this.movableSelection, { x: 0, y: 0 });
+            this.putDown(device.id, rackDrop);
+          });
+        }
         this.store.endDrag();
+        break;
+      }
+      case "draggingRacked":
+        this.perform(() => {
+          if (rackDrop) return this.putDown(finished.deviceID, rackDrop);
+          const point = this.viewport.canvasPoint(viewPoint);
+          if (this.scene.cards.some((card) => containsPoint(card.frame, point))) return; // a desk: nothing happens
+          const device = this.store.project.devices.find((item) => item.id === finished.deviceID);
+          if (device) takeOutOfRoom(this.store, device.id, this.besideCards(device, this.store.snap(point)));
+        });
         break;
       default:
         break;
@@ -503,6 +548,7 @@ export class CanvasInput {
     const finished = this._interaction;
     if (finished.kind === "idle") return;
     this._interaction = { kind: "idle" };
+    this.clearDrop();
     if (finished.kind === "draggingItems") this.store.endDrag();
     this.changed();
   }
@@ -512,9 +558,11 @@ export class CanvasInput {
    * `store.beginDrag()` stays balanced and later edits do not pile into the drag's undo step.
    */
   endInterruptedDrag(): void {
-    if (this._interaction.kind !== "draggingItems") return;
-    this.store.endDrag();
+    const { kind } = this._interaction;
+    if (kind !== "draggingItems" && kind !== "draggingRacked") return;
+    if (kind === "draggingItems") this.store.endDrag();
     this._interaction = { kind: "idle" };
+    this.clearDrop();
     this.changed();
   }
 
@@ -552,7 +600,7 @@ export class CanvasInput {
   /** CSS cursor for the current state. */
   get cursor(): string {
     const kind = this._interaction.kind;
-    if (kind === "panning" || kind === "draggingItems") return "grabbing";
+    if (kind === "panning" || kind === "draggingItems" || kind === "draggingRacked") return "grabbing";
     if (this._isSpaceDown) return "grab";
     const hover = this._hover;
     switch (hover.kind) {
@@ -643,6 +691,52 @@ export class CanvasInput {
       default:
         return null;
     }
+  }
+
+  // MARK: Devices and cabinets
+
+  /** The device under the press when it stands in a cabinet or in the inventory (a PC stays at its desk). */
+  private rackedDevice(hit: CanvasHit): Device | null {
+    const id = hitDeviceID(hit);
+    const device = this.store.project.devices.find((item) => item.id === id);
+    const kind = id === null ? undefined : this.scene.cardOf(id)?.group.kind;
+    return device && (kind === "rack" || kind === "spares") ? device : null;
+  }
+
+  /** The only device in the dragged selection. */
+  private get draggedDevice(): Device | null {
+    const items = this.movableSelection;
+    return items.length === 1 ? (this.store.project.devices.find((device) => device.id === items[0].id) ?? null) : null;
+  }
+
+  private aimDraggedAt(canvas: Point): void {
+    const device = this.draggedDevice;
+    this._rackDrop = device && rackDropAt(this.store.project, this.scene.cards, canvas, device);
+  }
+
+  private aimRackedAt(deviceID: string, canvas: Point): void {
+    const device = this.store.project.devices.find((item) => item.id === deviceID);
+    this._rackDrop = device ? rackDropAt(this.store.project, this.scene.cards, canvas, device) : null;
+    const outside = device && !this.scene.cards.some((card) => containsPoint(card.frame, canvas));
+    this._dropGhost = outside ? new NodeGeometry({ ...device, position: this.store.snap(canvas) }, this.store.viewMode) : null;
+  }
+
+  private putDown(deviceID: string, { rackID, u, sizeU }: RackDrop): void {
+    if (u === null) throw new Error(noPlace(rackID, sizeU));
+    putInRack(this.store, deviceID, rackID, u);
+  }
+
+  /** The point, moved off a card the device would cover there. */
+  private besideCards(device: Device, position: Point): Point {
+    const { bounds } = new NodeGeometry({ ...device, position }, this.store.viewMode);
+    const shift = shiftBesideCard(this.scene.cards, bounds);
+    // Snapping may take up to half a step of it back.
+    return { x: position.x + (shift > 0 ? shift + this.store.gridSize / 2 : 0), y: position.y };
+  }
+
+  private clearDrop(): void {
+    this._rackDrop = null;
+    this._dropGhost = null;
   }
 
   /** The rubber band in canvas coordinates, while one is being dragged. */
@@ -852,6 +946,11 @@ export class CanvasInput {
       case "draggingItems":
         this.store.cancelDrag();
         this._interaction = { kind: "idle" };
+        this.clearDrop();
+        break;
+      case "draggingRacked":
+        this._interaction = { kind: "idle" };
+        this.clearDrop();
         break;
       case "rubberBand":
         this.store.selection = interaction.base;
@@ -875,9 +974,11 @@ export class CanvasInput {
 
   deleteSelection(): void {
     if (this.store.selection.length === 0) return;
-    if (this._interaction.kind === "draggingItems") {
-      this.store.cancelDrag();
+    const { kind } = this._interaction;
+    if (kind === "draggingItems" || kind === "draggingRacked") {
+      if (kind === "draggingItems") this.store.cancelDrag();
       this._interaction = { kind: "idle" };
+      this.clearDrop();
     }
     this.perform(() => this.store.removeSelection());
     this.changed();
@@ -1156,24 +1257,28 @@ export class CanvasInput {
     if (template) {
       const point = this.store.snap(this.viewport.canvasPoint(viewPoint));
       const preview = makeDevice(template, "", point);
-      this._dropGhost = new NodeGeometry(preview, this.store.viewMode);
+      this._rackDrop = rackDropAt(this.store.project, this.scene.cards, this.viewport.canvasPoint(viewPoint), preview);
+      this._dropGhost = this._rackDrop ? null : new NodeGeometry(preview, this.store.viewMode);
     } else {
-      this._dropGhost = null;
+      this.clearDrop();
     }
     this.changed();
   }
 
   clearDropGhost(): void {
-    if (this._dropGhost === null) return;
-    this._dropGhost = null;
+    if (this._dropGhost === null && this._rackDrop === null) return;
+    this.clearDrop();
     this.changed();
   }
 
-  /** Places the device of a palette drag at a view location. Returns true on success. */
+  /** Places the device of a palette drag at a view location, over a cabinet into its free unit. Returns true on success. */
   drop(viewPoint: Point, templateID: string): boolean {
     this.clearDropGhost();
+    const point = this.viewport.canvasPoint(viewPoint);
+    const template = this.store.catalog.template(templateID);
+    const drop = template ? rackDropAt(this.store.project, this.scene.cards, point, { templateID, category: template.category }) : null;
     try {
-      const device = this.store.addDevice(templateID, this.viewport.canvasPoint(viewPoint));
+      const device = drop ? addToRack(this.store, templateID, drop) : this.store.addDevice(templateID, template ? this.besideCards(makeDevice(template, "", point), point) : point);
       this.store.select({ kind: "device", id: device.id });
       this.clearFeedback();
       return true;
