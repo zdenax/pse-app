@@ -456,7 +456,9 @@ a klávesnicemi k boční hraně a dolů. S kabelem v ruce z portu zásuvky řá
 | `RoomHud.tsx`, `Storage.tsx` | texty přes obraz, dialogy Sklad a výběr portu |
 
 Rozdělaný kabel je `store.pendingPort`, tedy stejný jako ve 2D. LED svítí zeleně podle
-`NetworkSimulator.isLinkUp` (`cli/sim/live-ports.ts`), oranžově port blokovaný STP; patch panel LED nemá.
+`NetworkSimulator.isLinkUp` (`cli/sim/live-ports.ts`) a nepravidelně bliká jako při provozu (`led.ts`; jen do 6 m od
+hráče a ne při omezeném pohybu nastaveném v systému). Je to vzhled, ne skutečné rámce. Nefunkční spojení LED nemá, port
+blokovaný STP svítí oranžově bez blikání; patch panel LED nemá.
 Barva kabelu: řada podle typu, odstín podle id linku.
 
 ## Zapojení učebny
