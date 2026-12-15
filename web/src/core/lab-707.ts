@@ -77,17 +77,24 @@ export function lab707OutletMap(): OutletMapping[] {
   return result;
 }
 
-/** 14 desks, 2 per floor box, in two rows of 7 (x along the room, z across). Seat 0 = the outlet of the desk. */
+/**
+ * Where the desks really stand in 7.07 (metres, the axes of room3d/layout.ts: x = 0 windows, z to the
+ * south; read off a Matterport walk, +-0.3 m). Desk `i` stands over floor box `i`. `rotation` in
+ * degrees: 0 = the people sit on the south side and face the TV, 180 = the teacher, facing them.
+ */
+export const lab707DeskSpots: { id: string; x: number; z: number; rotation: number; seats: 1 | 2 }[] = [
+  { id: "K1", x: 1.25, z: 4.3, rotation: 180, seats: 1 },
+  ...[5.25, 7.1].flatMap((z, row) =>
+    [1.2, 3.75, 6.2].map((x, col) => ({ id: `S${row * 3 + col + 1}`, x, z, rotation: 0, seats: 2 as const })),
+  ),
+];
+
+/** The teacher's desk and 6 double desks; every seat has its own outlet (and gets its own PC). */
 export function lab707Desks(boxes: FloorBox[]): Desk[] {
-  return boxes.flatMap((box, b) =>
-    [0, 1].map((side) => ({
-      id: `S${b * 2 + side + 1}`,
-      x: b * 2.4,
-      z: side * 2.2,
-      rotation: 0,
-      seats: [{ outlet: box.outlets[side === 0 ? 0 : Math.floor(box.outlets.length / 2)] }],
-    })),
-  );
+  return lab707DeskSpots.map(({ seats, ...desk }, i) => ({
+    ...desk,
+    seats: Array.from({ length: seats }, (_, n) => ({ outlet: boxes[i].outlets[n * Math.floor(boxes[i].outlets.length / 2)] })),
+  }));
 }
 
 /** The room without any devices (racks empty). */
@@ -106,7 +113,7 @@ export function lab707EmptyRoom(): LabRoom {
 
 // MARK: Loading into a project
 
-/** Adds the base of every cabinet and a PC to every desk as ONE undo step, and sets `project.room`. */
+/** Adds the base of every cabinet and a PC to every seat as ONE undo step, and sets `project.room`. */
 export function loadLab707(store: ProjectStoreAPI): LabRoom {
   const catalog = store.catalog;
   const need = (id: string) => {
@@ -144,12 +151,19 @@ export function loadLab707(store: ProjectStoreAPI): LabRoom {
       }),
     };
     const pc = need("hyperv-host");
+    let student = 0;
     room = {
       ...room,
-      desks: room.desks.map((desk, i) => {
-        const device = add(pc, 120 + (i % 7) * 420, 1300 + Math.floor(i / 7) * 220, `PC${String(i + 1).padStart(2, "0")}`);
-        return { ...desk, seats: [{ ...desk.seats[0], deviceID: device.id }] };
-      }),
+      // Below the cabinets like in the room: the teacher on the left, then the two rows of desks.
+      desks: room.desks.map((desk, i) => ({
+        ...desk,
+        seats: desk.seats.map((seat) => {
+          if (i === 0) return { ...seat, deviceID: add(pc, 120, 1300, "PC-UCITEL").id };
+          const n = student++;
+          const device = add(pc, 120 + (n % 6) * 420, 1520 + Math.floor(n / 6) * 220, `PC${String(n + 1).padStart(2, "0")}`);
+          return { ...seat, deviceID: device.id };
+        }),
+      })),
     };
     store.setRoom(room);
   } catch (error) {

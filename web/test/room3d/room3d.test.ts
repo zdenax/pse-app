@@ -3,7 +3,7 @@ import { loadLab707 } from "../../src/core/lab-707";
 import { unitHeight } from "../../src/core/rack";
 import { ProjectStore } from "../../src/core/store";
 import { faceHeightPerUnitPx, faceSize, faceStyle, faceWidthPx, layoutFace } from "../../src/room3d/device-face";
-import { collisionBoxes, rackPlacement, rackPlacements, roomBounds, roomSize, slotExtent, unitM } from "../../src/room3d/layout";
+import { counter, rackFrame, rackPlacement, rackPlacements, rackRoomBoxes, roomBounds, roomSize, slotExtent, unitM } from "../../src/room3d/layout";
 import { shortcutFor } from "../../src/ui/shortcuts";
 
 function lab() {
@@ -22,7 +22,9 @@ describe("room3d layout", () => {
     const at = (id: string) => placements.find((p) => p.id === id)!;
     expect(at("IDF70.6").wall).toBe("north");
     expect(at("IDF70.3").wall).toBe("south");
-    expect(at("IDF70.6").centerX).toBe(at("IDF70.3").centerX);
+    // Each wall has its own positions (estimates from the Matterport walk).
+    expect(["IDF70.6", "IDF70.5", "IDF70.4"].map((id) => at(id).centerX)).toEqual([0.8, 2.9, 4.9]);
+    expect(["IDF70.3", "IDF70.2", "IDF70.1"].map((id) => at(id).centerX)).toEqual([1.6, 3.5, 5.3]);
     expect(at("IDF70.6").centerX).toBeLessThan(at("IDF70.5").centerX);
     expect(at("IDF70.5").centerX).toBeLessThan(at("IDF70.4").centerX);
     expect(at("IDF70.6").facing).toBe(1);
@@ -39,31 +41,33 @@ describe("room3d layout", () => {
     expect(second.centerY).toBeLessThan(first.centerY);
     expect(slotExtent(p, { u: 1 }, 2).bottom).toBeCloseTo(second.bottom);
     const last = slotExtent(p, { u: 22 }, 1);
-    expect(last.bottom).toBeCloseTo(p.bottomY + 0.04); // the frame border under unit 22
+    expect(last.bottom).toBeCloseTo(p.bottomY + rackFrame.border); // the frame border under unit 22
     expect(first.top).toBeLessThan(p.bottomY + p.outerHeight);
   });
 
-  test("collision boxes are inside the room and do not overlap", () => {
-    const boxes = collisionBoxes(room);
-    expect(boxes).toHaveLength(6);
-    for (const b of boxes) {
+  test("racks stand on the cabinets, inside the room, without overlapping", () => {
+    const placements = rackPlacements(room);
+    for (const p of placements) {
+      const c = rackRoomBoxes.find((b) => b.id === `counter-${p.wall}`)!;
+      expect(p.base.minX).toBeGreaterThanOrEqual(c.minX);
+      expect(p.base.maxX).toBeLessThanOrEqual(c.maxX);
+      expect(p.base.minZ).toBeGreaterThanOrEqual(c.minZ - 1e-9);
+      expect(p.base.maxZ).toBeLessThanOrEqual(c.maxZ + 1e-9);
+      expect(p.bottomY).toBe(counter.height);
+      expect(p.bottomY + p.outerHeight).toBeLessThan(roomSize.height);
+    }
+    const overlap = (a: (typeof rackRoomBoxes)[0], b: (typeof rackRoomBoxes)[0]) => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
+    for (const set of [placements.map((p) => p.base), rackRoomBoxes]) {
+      for (const a of set) for (const b of set) if (a !== b) expect(overlap(a, b)).toBe(false);
+    }
+    for (const b of rackRoomBoxes) {
       expect(b.minX).toBeGreaterThanOrEqual(roomBounds.minX);
       expect(b.maxX).toBeLessThanOrEqual(roomBounds.maxX);
       expect(b.minZ).toBeGreaterThanOrEqual(roomBounds.minZ);
       expect(b.maxZ).toBeLessThanOrEqual(roomBounds.maxZ);
     }
-    for (const a of boxes) {
-      for (const b of boxes) {
-        if (a === b) continue;
-        const overlap = a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
-        expect(overlap).toBe(false);
-      }
-    }
-    // Aisle between the rows is at least a metre wide.
-    const north = Math.max(...boxes.filter((b) => b.minZ === 0).map((b) => b.maxZ));
-    const south = Math.min(...boxes.filter((b) => b.minZ > 0).map((b) => b.minZ));
-    expect(south - north).toBeGreaterThan(1);
-    expect(roomSize.width).toBeCloseTo(2.4);
+    // The aisle between the cabinets.
+    expect(roomSize.width - 2 * counter.depth).toBeGreaterThan(1.2);
   });
 });
 

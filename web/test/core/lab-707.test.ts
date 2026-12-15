@@ -16,12 +16,23 @@ describe("lab 7.07 preset", () => {
     const { store, room } = loaded();
     expect(room.racks.map((r) => r.id).sort()).toEqual(["IDF70.1", "IDF70.2", "IDF70.3", "IDF70.4", "IDF70.5", "IDF70.6"]);
     expect(room.racks.reduce((n, r) => n + r.slots.length, 0)).toBe(48);
-    expect(room.desks.filter((d) => d.seats[0].deviceID).length).toBe(14);
+    expect(room.desks.map((d) => `${d.id}:${d.seats.length}`)).toEqual(["K1:1", "S1:2", "S2:2", "S3:2", "S4:2", "S5:2", "S6:2"]);
+    expect(room.desks.flatMap((d) => d.seats).every((s) => s.deviceID && s.outlet)).toBe(true);
     expect(room.floorBoxes.map((b) => b.outlets.length)).toEqual([8, 16, 16, 16, 16, 16, 16]);
     expect(room.outletMap).toHaveLength(104);
-    expect(store.project.devices).toHaveLength(48 + 14);
-    expect(store.project.devices.filter((d) => d.templateID === "hyperv-host")).toHaveLength(14);
+    expect(store.project.devices).toHaveLength(48 + 13);
+    expect(store.project.devices.filter((d) => d.templateID === "hyperv-host")).toHaveLength(13);
     for (const rack of room.racks) expect(rack.slots).toHaveLength(8);
+  });
+
+  test("every seat has its own PC and its own outlet of the floor box under the desk", () => {
+    const { store, room } = loaded();
+    const seats = room.desks.flatMap((d) => d.seats);
+    expect(new Set(seats.map((s) => s.deviceID)).size).toBe(13);
+    expect(new Set(seats.map((s) => s.outlet)).size).toBe(13);
+    room.desks.forEach((d, i) => d.seats.forEach((s) => expect(room.floorBoxes[i].outlets).toContain(s.outlet)));
+    const hostname = (id?: string) => store.project.devices.find((d) => d.id === id)!.hostname;
+    expect(seats.map((s) => hostname(s.deviceID))).toEqual(["PC-UCITEL", ...Array.from({ length: 12 }, (_, i) => `PC${String(i + 1).padStart(2, "0")}`)]);
   });
 
   test("rack content from the top and 14 free U", () => {

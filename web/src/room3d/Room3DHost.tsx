@@ -1,14 +1,13 @@
-/// <reference types="vite/client" />
 // React shell of the 3D room: owns the WebGL renderer, camera, walking (pointer lock) and the orbit
 // camera, forwards pointer events to the pure scene (scene.ts) and frees everything on unmount. Loaded
 // lazily from App.tsx, so three.js stays out of the main bundle. Walking = the default; it renders in
 // a loop only while the mouse is locked or a key moves the player, otherwise only on change.
 
 import { useEffect, useRef } from "react";
-import { PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from "three";
+import { ACESFilmicToneMapping, PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { ProjectStoreAPI } from "../core/store-api";
-import { clampOrbit, eyeHeight, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
+import { cameraFov, clampOrbit, eyeHeight, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
 import { RoomScene } from "./scene";
 import { anyWalkKey, blocked, noKeys, walkKeyOf, walkStep, type WalkKeys } from "./walk";
 
@@ -38,13 +37,15 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     const renderer = new WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = SRGBColorSpace;
+    renderer.toneMapping = ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.3;
     container.appendChild(renderer.domElement);
     const el = renderer.domElement;
     el.style.display = "block";
     el.setAttribute("aria-label", "Učebny 7.09 a 7.07 ve 3D");
 
-    const room = new RoomScene(Math.min(4, renderer.capabilities.getMaxAnisotropy()));
-    const camera = new PerspectiveCamera(70, 1, 0.05, 30);
+    const room = new RoomScene(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    const camera = new PerspectiveCamera(cameraFov, 1, 0.05, 30);
     camera.rotation.order = "YXZ";
     const controls = new OrbitControls(camera, el);
     controls.minDistance = 0.3;
@@ -280,40 +281,8 @@ export function Room3DHost({ store }: { store: ProjectStoreAPI }) {
     sync();
     const unsubscribe = store.subscribe(sync);
 
-    // Development only (removed from the production build): lets scripts place the camera, since
-    // headless browsers have no pointer lock.
-    if (import.meta.env.DEV) {
-      (window as unknown as Record<string, unknown>).__room3d = {
-        setPose(x: number, z: number, yaw: number, pitch = 0) {
-          Object.assign(pose, { x, z, yaw, pitch });
-          showHover(null, 0, 0);
-          requestRender();
-        },
-        setMode,
-        hoverCenter() {
-          draw();
-          hoverCenter();
-          draw();
-        },
-        walk(code: string, ms: number) {
-          const k = walkKeyOf(code);
-          if (k) keys[k] = true;
-          kick();
-          setTimeout(() => k && (keys[k] = false), ms);
-        },
-        orbitTo(x: number, y: number, z: number, tx: number, ty: number, tz: number) {
-          setMode("orbit");
-          camera.position.set(x, y, z);
-          controls.target.set(tx, ty, tz);
-          controls.update();
-        },
-        pose: () => ({ ...pose }),
-      };
-    }
-
     resize();
     return () => {
-      if (import.meta.env.DEV) delete (window as unknown as Record<string, unknown>).__room3d;
       cancelAnimationFrame(frame);
       cancelAnimationFrame(loop);
       cancelAnimationFrame(hoverFrame);
