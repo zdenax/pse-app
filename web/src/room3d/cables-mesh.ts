@@ -1,5 +1,5 @@
 // Cables, connectors, port lights and the marker of the aimed port, drawn over the room of scene.ts.
-// Positions are read from the meshes of the devices and floor boxes, so nothing here knows the layout.
+// Positions are read from the meshes of the devices and of the panels on the desks, so nothing here knows the layout.
 
 import {
   BoxGeometry,
@@ -17,12 +17,13 @@ import {
   Vector3,
 } from "three";
 import type { CableType, PortRef, Project } from "../core/model";
+import { deskPortOf } from "../core/desk-panel";
 import { findDevice } from "../core/project";
 import { Bag } from "./bag";
 import { cablePath, hashOf, livePath, roundCorners, type Anchor, type Vec } from "./cable-path";
-import { rackPlacements } from "./layout";
-import { isBackPort, outletBehind } from "./port-info";
-import { faceOf, outletOnBox, rectOnFace } from "./port-pick";
+import { deskPlacements, rackPlacements } from "./layout";
+import { isBackPort } from "./port-info";
+import { deskPanelFace, faceOf, rectOnFace } from "./port-pick";
 import type { DeviceMeshInfo } from "./rack-mesh";
 import type { RoomScene } from "./scene";
 
@@ -46,7 +47,7 @@ interface Spot extends Anchor {
   quaternion: Quaternion;
   w: number;
   h: number;
-  /** False for a port that is not on a face (a PC, the back of a panel without an outlet). */
+  /** False for a port that is not on a face (a PC port that is not on the panel of the desk). */
   visible: boolean;
 }
 
@@ -86,7 +87,10 @@ export class CablesLayer {
     return material;
   }
 
-  /** Where the port is in the room; null when its device is not there (2D only, in the hands, in the storage). */
+  /**
+   * Where the port is in the room; null when it cannot be seen: its device is elsewhere (2D only, in the hands), or it
+   * is behind a rack. The ports of a desk PC and the outlets are on the panel of the desk.
+   */
   private spot(project: Project, ref: PortRef): Spot | null {
     const device = findDevice(project, ref.deviceID);
     const mesh = this.room.mesh(ref.deviceID);
@@ -97,15 +101,15 @@ export class CablesLayer {
       const p = parent.localToWorld(local);
       return { pos: [p.x, p.y, p.z], normal: [n.x, n.y, n.z], quaternion: new Quaternion().setFromUnitVectors(forward, n), w, h, visible };
     };
-    if (isBackPort(project, ref)) {
-      const behind = outletBehind(project, ref);
-      const box = behind && this.room.floorBoxes.find((item) => item.userData.floorBoxID === behind.boxID);
-      if (box) {
-        const { width, height, depth } = (box.geometry as BoxGeometry).parameters;
-        const o = outletOnBox(behind.index, width, depth);
-        return at(box, new Vector3(o.x, height / 2, o.z), new Vector3(0, 1, 0), o.w, o.d, true);
-      }
+    const onDesk = deskPortOf(project, ref);
+    const panel = onDesk && this.room.deskPanels.get(onDesk.deskID);
+    if (onDesk && panel) {
+      const { width, height } = (panel.geometry as BoxGeometry).parameters;
+      const r = rectOnFace(deskPanelFace, deskPanelFace.ports[onDesk.port - 1], width, height);
+      const desk = deskPlacements(project.room).find((item) => item.id === onDesk.deskID);
+      return { ...at(panel, new Vector3(r.x, r.y, 0.002), new Vector3(0, 0, 1), r.w, r.h, true), desk };
     }
+    if (isBackPort(project, ref)) return null; // fixed wiring (the consoles of the switches) runs behind the rack
     const info = mesh.userData as DeviceMeshInfo;
     const [w, h, d] = info.size;
     const rack = rackPlacements(project.room).find((item) => item.id === info.rackID);
@@ -129,7 +133,7 @@ export class CablesLayer {
       const [a, b] = [this.spot(project, link.a), this.spot(project, link.b)];
       for (const [ref, s] of [[link.a, a], [link.b, b]] as const) {
         const key = `${ref.deviceID}|${ref.portID}`;
-        if (!s?.visible || !live.has(key)) continue;
+        if (!s?.visible || s.desk || !live.has(key)) continue; // the panel on a desk is passive
         // Upper edge of the port, so the connector does not cover it.
         const p = new Vector3(-s.w * 0.3, s.h * 0.5 + 0.0012, 0.0015).applyQuaternion(s.quaternion).add(new Vector3(...s.pos));
         lit.push(new Matrix4().compose(p, s.quaternion, new Vector3(0.004, 0.0024, 1)));

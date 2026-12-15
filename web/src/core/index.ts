@@ -19,3 +19,5 @@ export * from "./catalog";
 export * from "./store";
 export * from "./rack";
 export * from "./lab-707";
+export * from "./lab-pc";
+export * from "./desk-panel";

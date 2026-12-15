@@ -5,13 +5,15 @@ import { createNetsketchBackend, labCore, type CoreFunctions } from "../../src/p
 import { defaultSettings } from "../../src/pc/putty-settings";
 import { TerminalModel } from "../../src/pc/terminal-model";
 import { ProjectStore } from "../../src/core/store";
-import { makeStore } from "../core/support";
+import { makeStore, ref } from "../core/support";
+import { loadLab707 } from "../../src/core/lab-707";
+import { deskPanelPorts } from "../../src/core/desk-panel";
 
 function setup(core?: CoreFunctions) {
   const store = makeStore();
   const pc = store.addDevice("hyperv-host", { x: 0, y: 0 }, "PC01");
   const sw = store.addDevice("cisco-catalyst-2960-24", { x: 200, y: 0 }, "SW1");
-  return { store, pc, sw, backend: createNetsketchBackend(store, pc.id, core && labCore(store, core)) };
+  return { store, pc, sw, backend: createNetsketchBackend(store, pc.id, labCore(store, core ?? {})) }; // {} = without the core
 }
 
 function listen() {
@@ -212,5 +214,24 @@ describe("desktop", () => {
     expect(frame.width).toBe(600);
     expect(frame.x + frame.width).toBeLessThanOrEqual(600);
     expect(frame.y).toBeLessThanOrEqual(400 - frame.height);
+  });
+});
+
+describe("NetSketch backend on the lab 7.07", () => {
+  test("PuTTY on COM1 of PC11: COM1 -> 70.101 on the desk, F17 -> F24 in IDF70.1 gives the prompt of IDF70.1-SW1", async () => {
+    const store = makeStore();
+    loadLab707(store);
+    const pc = store.project.devices.find((d) => d.hostname === "PC11")!;
+    const ports = deskPanelPorts(store.project, "S6");
+    const backend = createNetsketchBackend(store, pc.id);
+    const events = listen();
+    const session = await backend.openSerial("COM1", serial, events);
+    session.write("\r");
+    expect(events.out.join("")).not.toContain("IDF70.1-SW1"); // nothing plugged in yet
+    store.connect(ports[0].target!, ports[16].target!);
+    store.connect(ref(store, "IDF70.1-PP", "F17"), ref(store, "IDF70.1-PP", "F24"));
+    session.write("\r");
+    expect(events.out.join("")).toContain("IDF70.1-SW1");
+    session.close();
   });
 });

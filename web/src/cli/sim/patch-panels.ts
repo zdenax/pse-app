@@ -3,21 +3,68 @@
 // path `X - panel.front N ... panel.back N - Y` (also through several panels) by one virtual link
 // `X - Y`, so the simulator needs no idea of panels. Panels with one group stay isolated, as before.
 
-import type { Device, Link, LinkStatus, PortRef, Project } from "../../core/model";
+import type { Link, LinkStatus, PortRef, Project } from "../../core/model";
+import { panelSides } from "../../core/project";
 
 const key = (ref: PortRef) => `${ref.deviceID}|${ref.portID}`;
 
-/** The project for the simulator; the same object when it has no two-sided panel. */
-export function collapsePatchPanels(project: Project): Project {
-  // port key -> the port on the other side of the same panel
+/** Port key -> the port on the other side of the same two-sided panel. */
+export function panelPartners(project: Project): ReadonlyMap<string, PortRef> {
   const partner = new Map<string, PortRef>();
-  for (const device of project.devices) addPartners(device, partner);
-  if (partner.size === 0) return project;
+  for (const device of project.devices) {
+    const sides = panelSides(device);
+    sides?.front.forEach((port, i) => {
+      partner.set(`${device.id}|${port.id}`, { deviceID: device.id, portID: sides.back[i].id });
+      partner.set(`${device.id}|${sides.back[i].id}`, { deviceID: device.id, portID: port.id });
+    });
+  }
+  return partner;
+}
 
+/** Port key -> the (first) cable plugged into it. */
+export function cablesByPort(project: Project): ReadonlyMap<string, Link> {
   const byPort = new Map<string, Link>();
   for (const link of project.links) {
     for (const end of [link.a, link.b]) if (!byPort.has(key(end))) byPort.set(key(end), link);
   }
+  return byPort;
+}
+
+export interface CablePath {
+  /** The cables on the way, the one plugged into the start first; empty when nothing is plugged in. */
+  links: Link[];
+  /** The far end, or with `open` the panel port where the path stops because nothing is plugged into it. */
+  end: PortRef;
+  open: boolean;
+}
+
+/** Follows the cable plugged into `start` (by default the one in `byPort`) through any number of panels. */
+export function followCable(
+  start: PortRef,
+  partner: ReadonlyMap<string, PortRef>,
+  byPort: ReadonlyMap<string, Link>,
+  first: Link | undefined = byPort.get(key(start)),
+): CablePath {
+  const links: Link[] = [];
+  let near = start;
+  let link = first;
+  while (link && !links.includes(link)) {
+    links.push(link);
+    const far = key(link.a) === key(near) ? link.b : link.a;
+    const back = partner.get(key(far));
+    if (!back) return { links, end: far, open: false };
+    near = back;
+    link = byPort.get(key(near));
+  }
+  return { links, end: near, open: true };
+}
+
+/** The project for the simulator; the same object when it has no two-sided panel. */
+export function collapsePatchPanels(project: Project): Project {
+  const partner = panelPartners(project);
+  if (partner.size === 0) return project;
+
+  const byPort = cablesByPort(project);
   const consumed = new Set<string>();
   const links: Link[] = [];
   for (const link of project.links) {
@@ -30,39 +77,11 @@ export function collapsePatchPanels(project: Project): Project {
     }
     if (aPanel && bPanel) continue; // reached from a terminal end, or dangling
     const start = aPanel ? link.b : link.a;
-    let near = aPanel ? link.a : link.b; // the panel port this link ends in
-    let last = link;
-    consumed.add(link.id);
-    const seen = new Set<string>();
-    let end: PortRef | null = null;
-    while (!seen.has(key(near))) {
-      seen.add(key(near));
-      const back = partner.get(key(near));
-      const next = back ? byPort.get(key(back)) : undefined;
-      if (!back || !next || next.id === last.id) break;
-      consumed.add(next.id);
-      const far = next.a.deviceID === back.deviceID && next.a.portID === back.portID ? next.b : next.a;
-      last = next;
-      if (!partner.has(key(far))) {
-        end = far;
-        break;
-      }
-      near = far;
-    }
-    if (end) links.push(virtualLink(link, start, last, end));
+    const path = followCable(start, partner, byPort, link);
+    for (const part of path.links) consumed.add(part.id);
+    if (!path.open) links.push(virtualLink(link, start, path.links[path.links.length - 1], path.end));
   }
   return { ...project, links };
-}
-
-function addPartners(device: Device, partner: Map<string, PortRef>): void {
-  if (device.category !== "patch panel") return;
-  const front = device.ports.filter((port) => port.groupIndex === 0);
-  const back = device.ports.filter((port) => port.groupIndex === 1);
-  if (front.length === 0 || front.length !== back.length || device.ports.length !== front.length * 2) return;
-  front.forEach((port, i) => {
-    partner.set(`${device.id}|${port.id}`, { deviceID: device.id, portID: back[i].id });
-    partner.set(`${device.id}|${back[i].id}`, { deviceID: device.id, portID: port.id });
-  });
 }
 
 function statusAt(link: Link, ref: PortRef): LinkStatus {

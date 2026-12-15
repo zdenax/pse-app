@@ -5,8 +5,9 @@
 // What the hands can do is in interaction.ts; here it only meets the mouse, the keys and the meshes.
 
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ACESFilmicToneMapping, PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer, type BoxGeometry, type Mesh } from "three";
+import { ACESFilmicToneMapping, PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { deskPanelPorts, panelLabels } from "../core/desk-panel";
 import type { PortRef, Project } from "../core/model";
 import { linkAt, linksOfDevice } from "../core/project";
 import type { ProjectStoreAPI } from "../core/store-api";
@@ -16,8 +17,8 @@ import { CablesLayer } from "./cables-mesh";
 import { HeldLayer } from "./held-mesh";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
 import { cameraFov, clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
-import { outletLines, outletTarget, portLines, portName } from "./port-info";
-import { faceOf, outletAtUV, portAtUV } from "./port-pick";
+import { deskName, deskPortLines, portLines, portName } from "./port-info";
+import { deskPanelFace, faceOf, portAtUV } from "./port-pick";
 import type { DeviceMeshInfo } from "./rack-mesh";
 import { RoomHud, type HudState } from "./RoomHud";
 import { RoomScene } from "./scene";
@@ -127,7 +128,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     let last = 0;
     const draw = () => {
       if (mode === "walk") applyPose();
-      const ref = target?.kind === "port" || target?.kind === "outlet" ? target.ref : null;
+      const ref = target?.kind === "port" || target?.kind === "deskPort" ? target.ref : null;
       cables.showStarted(store.project, store.activeCableType, hands.pending, ref, hand.toArray() as Vec);
       renderer.render(room.scene, camera);
       heldLayer.render(renderer, camera.aspect);
@@ -213,35 +214,31 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       const hit = room.pick(raycaster);
       if (!hit) return null;
       if (hit.distance < 1.2) hand.copy(hit.point).addScaledVector(direction, -0.05);
-      const boxID = hit.object.userData.floorBoxID as string | undefined;
-      if (boxID) {
-        const outlets = lab.floorBoxes.find((box) => box.id === boxID)?.outlets ?? [];
-        const { width, depth } = ((hit.object as Mesh).geometry as BoxGeometry).parameters;
-        // Only the top of the hatch carries the outlets
-        const index = hit.uv && hit.face && hit.face.normal.y > 0.5 ? outletAtUV(outlets.length, hit.uv.x, hit.uv.y, depth / width) : null;
-        if (index === null) return { kind: "box", boxID };
-        return { kind: "outlet", boxID, outlet: outlets[index], ref: outletTarget(project, outlets[index])?.ref ?? null };
+      const { panelOf, panelBoxOf } = hit.object.userData as { panelOf?: string; panelBoxOf?: string };
+      if (panelOf || panelBoxOf) {
+        const deskID = (panelOf ?? panelBoxOf)!;
+        const number = panelOf && hit.uv && hit.face && hit.face.normal.z > 0.5 ? portAtUV(deskPanelFace, hit.uv.x, hit.uv.y)?.id : undefined;
+        if (number === undefined) return { kind: "deskPanel", deskID };
+        const port = deskPanelPorts(project, deskID)[Number(number) - 1];
+        return { kind: "deskPort", deskID, port: port.port, ref: port.target ?? null };
       }
       const { deviceID } = hit.object.userData as DeviceMeshInfo;
       if (placeOf(lab, deviceID) === "desk") return { kind: "pc", deviceID };
       const device = project.devices.find((item) => item.id === deviceID);
       const port = device && hit.uv && hit.face && hit.face.normal.z > 0.5 ? portAtUV(faceOf(device), hit.uv.x, hit.uv.y) : null;
-      return port ? { kind: "port", ref: { deviceID, portID: port.id } } : { kind: "device", deviceID };
+      const blank = port?.number && panelLabels(project, device!)[Number(port.number) - 1] === null;
+      return port && !blank ? { kind: "port", ref: { deviceID, portID: port.id } } : { kind: "device", deviceID };
     };
     const tooltipLines = (t: Target | null): string[] => {
       const { project } = store;
       switch (t?.kind) {
         case "port":
           return portLines(project, t.ref, liveRef.current);
-        case "outlet":
-          return outletLines(project, t.outlet);
-        case "box": {
-          const outlets = project.room?.floorBoxes.find((box) => box.id === t.boxID)?.outlets ?? [];
-          const used = outlets.filter((outlet) => {
-            const ref = outletTarget(project, outlet)?.ref;
-            return ref && linkAt(project, ref);
-          });
-          return [`Krabice ${t.boxID}`, `${outlets.length} zásuvek, obsazeno ${used.length}`];
+        case "deskPort":
+          return deskPortLines(project, t.deskID, deskPanelPorts(project, t.deskID)[t.port - 1]);
+        case "deskPanel": {
+          const used = deskPanelPorts(project, t.deskID).filter((port) => port.target && linkAt(project, port.target)).length;
+          return [`Patch panel, ${deskName(project, t.deskID)}`, `zapojených portů: ${used}`];
         }
         case "device":
         case "pc": {
@@ -262,7 +259,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       target = next;
       hands.aimChanged(deviceOf(next));
       room.setHover(deviceOf(next));
-      cables.mark(store.project, next?.kind === "port" || next?.kind === "outlet" ? next.ref : null, hands.pending);
+      cables.mark(store.project, next?.kind === "port" || next?.kind === "deskPort" ? next.ref : null, hands.pending);
       heldLayer.setTarget(next, store.project);
     };
     let aimKey = "";
@@ -348,14 +345,13 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       switch (id) {
         case "primary":
           if (hands.held) return act("grab");
-          if (t?.kind === "port" || (t?.kind === "outlet" && t.ref)) {
+          if (t?.kind === "port" || (t?.kind === "deskPort" && t.ref)) {
             say(hands.clickPort(t.ref!));
             break;
           }
-          if (t?.kind === "outlet") return say({ ok: false, message: "Zásuvka nikam nevede: ve skříni není patch panel." });
-          if (t?.kind === "box") {
-            const box = project.room!.floorBoxes.find((item) => item.id === t.boxID)!;
-            return openDialog({ kind: "ports", listing: { title: `Zásuvky krabice ${box.id}`, outlets: box.outlets } });
+          if (t?.kind === "deskPort") return say({ ok: false, message: `${tooltipLines(t).join(": ")}.` });
+          if (t?.kind === "deskPanel") {
+            return openDialog({ kind: "ports", listing: { title: `Patch panel, ${deskName(project, t.deskID)}`, panelOf: t.deskID } });
           }
           if (t) store.select({ kind: "device", id: t.kind === "pc" || t.kind === "device" ? t.deviceID : "" });
           else if (!hands.pending) store.clearSelection();
@@ -373,7 +369,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
           break;
         }
         case "unplug":
-          if (t?.kind !== "port" && t?.kind !== "outlet") return;
+          if (t?.kind !== "port" && t?.kind !== "deskPort") return;
           if (t.ref) say(hands.unplug(t.ref));
           break;
         case "cancel":

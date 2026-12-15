@@ -5,6 +5,8 @@ import type { Device, Port, PortRef, Project } from "../core/model";
 import type { ProjectStoreAPI } from "../core/store-api";
 import type { PcBackend, SerialSettings, SessionEvents, TerminalSession, VmBackend, VmInfo, VmNetwork, VmSpec, VmTemplate } from "./backend";
 import { garble, LineConsole } from "./line-console";
+import { serialPeer } from "../cli/sim/serial";
+import { addVirtualMachine, connectVirtualNIC, removeVirtualMachine, virtualMachines, vmTemplateIDs } from "../core/lab-pc";
 
 /** Where a serial cable ends. `message` is a Czech sentence for the taskbar. */
 export interface SerialEnd {
@@ -51,16 +53,8 @@ export interface CoreFunctions {
   removeVirtualMachine?(store: ProjectStoreAPI, vmID: string): void;
 }
 
-/**
- * PLUG IN HERE once the core branch is merged:
- *
- *   import { serialPeer } from "../cli/sim/serial";
- *   import { addVirtualMachine, connectVirtualNIC, removeVirtualMachine, virtualMachines, vmTemplateIDs } from "../core/lab-pc";
- *   export const coreFunctions: CoreFunctions = { serialPeer, vmTemplateIDs, virtualMachines, addVirtualMachine, connectVirtualNIC, removeVirtualMachine };
- *
- * Until then a serial port behaves as unplugged and Hyper-V says it has no machines.
- */
-export const coreFunctions: CoreFunctions = {};
+/** The serial line and Hyper-V of the lab PC, from the core (`cli/sim/serial`, `core/lab-pc`). */
+export const coreFunctions: CoreFunctions = { serialPeer, vmTemplateIDs, virtualMachines, addVirtualMachine, connectVirtualNIC, removeVirtualMachine };
 
 const connection = ({ network, vlan }: VmNetwork): CoreVMConnection => (vlan === null ? { network } : { network, vlan });
 

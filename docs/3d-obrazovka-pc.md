@@ -56,10 +56,10 @@ sériové linky a virtuální počítače dodá tento backend (vlastní ho backe
 
 Implementaci předá `labPCScreen(store, deviceID, make)` / `<PcScreen makeBackend={…}>`.
 
-### Napojení na jádro NetSketche (větev `feat/3d-stoly-konzole`)
+### Napojení na jádro NetSketche
 
 `web/src/pc/netsketch-backend.ts` obaluje dnešní konzole (`CLISession`) a bere funkce jádra jako
-vložené závislosti (`CoreFunctions`). Po sloučení větve stačí jedno místo označené **PLUG IN HERE**:
+vložené závislosti (`CoreFunctions`); výchozí `coreFunctions` jsou ty z jádra:
 
 ```ts
 import { serialPeer } from "../cli/sim/serial";
@@ -74,8 +74,8 @@ deterministicky „rozsypané“ znaky.
 
 ## Co zatím není skutečné
 
-- Bez jádra z druhé větve: COM porty se otevřou, ale jsou tiché (jako nezapojený kabel); Hyper-V
-  řekne, že virtuální počítače zatím neumí.
+- Bez jádra (`labCore(store, {})`, např. pro jiný backend): COM porty se otevřou, ale jsou tiché (jako
+  nezapojený kabel); Hyper-V řekne, že virtuální počítače zatím neumí.
 - SSH, Telnet, Rlogin, Raw: odmítne se s vysvětlením (NetSketch síťové relace nesimuluje).
 - Virtuální počítače nemají stav zapnuto/vypnuto: v jádře VM existuje = běží. Spustit a Vypnout to
   řeknou, nic nepředstírají. Jádro VM pojmenuje samo (`PC01-VM1`), název z průvodce je druhý krok undo.

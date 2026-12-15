@@ -20,16 +20,14 @@ describe("room3d layout", () => {
     const placements = rackPlacements(room);
     expect(placements).toHaveLength(6);
     const at = (id: string) => placements.find((p) => p.id === id)!;
-    expect(at("IDF70.6").wall).toBe("north");
-    expect(at("IDF70.3").wall).toBe("south");
+    expect(at("IDF70.1").wall).toBe("north");
+    expect(at("IDF70.2").wall).toBe("south");
     // Each wall has its own positions (estimates from the Matterport walk).
-    expect(["IDF70.6", "IDF70.5", "IDF70.4"].map((id) => at(id).centerX)).toEqual([0.8, 2.9, 4.9]);
-    expect(["IDF70.3", "IDF70.2", "IDF70.1"].map((id) => at(id).centerX)).toEqual([1.6, 3.5, 5.3]);
-    expect(at("IDF70.6").centerX).toBeLessThan(at("IDF70.5").centerX);
-    expect(at("IDF70.5").centerX).toBeLessThan(at("IDF70.4").centerX);
-    expect(at("IDF70.6").facing).toBe(1);
-    expect(at("IDF70.3").facing).toBe(-1);
-    expect(at("IDF70.6").frontZ).toBeLessThan(at("IDF70.3").frontZ);
+    expect(["IDF70.1", "IDF70.3", "IDF70.5"].map((id) => at(id).centerX)).toEqual([0.8, 2.9, 4.9]);
+    expect(["IDF70.2", "IDF70.4", "IDF70.6"].map((id) => at(id).centerX)).toEqual([1.6, 3.5, 5.3]);
+    expect(at("IDF70.1").facing).toBe(1);
+    expect(at("IDF70.2").facing).toBe(-1);
+    expect(at("IDF70.1").frontZ).toBeLessThan(at("IDF70.2").frontZ);
   });
 
   test("unit to height: U1 is at the top, every U is 44.45 mm", () => {
@@ -104,7 +102,7 @@ describe("device face", () => {
   });
 
   test("colours by model", () => {
-    expect(faceStyle(device("IDF70.1-PP")).body).toBe("#1b1b1d");
+    expect(faceStyle(device("IDF70.1-PP")).body).toBe("#17181a");
     expect(faceStyle(device("IDF70.1-SW1")).body).toBe("#3c4858");
     expect(faceStyle(device("IDF70.1-R1")).body).toBe("#b8bdc5");
     expect(faceStyle(device("IDF70.1-VMSW")).body).toBe("#8c9096"); // HP ProCurve
