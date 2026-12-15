@@ -13,17 +13,20 @@ import {
   Scene,
   Vector3,
   type Mesh,
+  type Intersection,
   type Object3D,
   type Raycaster,
 } from "three";
 import type { Project } from "../core/model";
+import { unitHeight } from "../core/rack";
 import { Bag } from "./bag";
+import { topExtent } from "./cable-path";
 import { buildClassroom, buildFurniture } from "./classroom-mesh";
 import { Kit } from "./kit";
 import { classroom, deskPlacements, rackPlacements } from "./layout";
 import { createMaterials, createSurroundings, type Materials } from "./materials";
 import { buildDeviceMesh, buildRackFrames, buildRackPapers, createRackAssets, faceMaterial, type DeviceMeshInfo, type RackAssets } from "./rack-mesh";
-import { buildRackRoom } from "./rack-room-mesh";
+import { buildRackRoom, rackTopThings } from "./rack-room-mesh";
 import { backdrop } from "./shell";
 
 export class RoomScene {
@@ -61,7 +64,7 @@ export class RoomScene {
     const rect = this.shell.add(new BufferGeometry());
     rect.setAttribute("position", new Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
     const line = (color: number) => {
-      const material = this.shell.add(new LineBasicMaterial({ color, depthTest: false }));
+      const material = this.shell.add(new LineBasicMaterial({ color }));
       const outline = new LineLoop(rect, material);
       outline.renderOrder = 10;
       outline.visible = false;
@@ -86,7 +89,7 @@ export class RoomScene {
           .map((r) => `${r.id}/${r.heightU}/${r.wall}/${r.order}:` + r.slots.map((s) => {
             const d = byDevice.get(s.deviceID);
             return d ? `${s.u}=${d.id},${d.hostname},${d.templateID},${d.ports.length}` : `${s.u}=?`;
-          }).join(";"))
+          }).join(";") + "^" + r.top.map((id) => `${id},${byDevice.get(id)?.hostname}`).join(";"))
           .join("|")
       : "";
     const deskSig = room
@@ -110,6 +113,7 @@ export class RoomScene {
       const frames = new Kit();
       buildRackFrames(frames, this.materials, placements);
       buildRackPapers(frames, this.dynamic, this.anisotropy, placements, room.outletMap);
+      for (const rack of room.racks) if (rack.top.length === 0) rackTopThings(frames, this.materials, rack.wall, rack.order);
       frames.build(this.racks, this.dynamic);
       for (const p of placements) {
         const rack = room.racks.find((r) => r.id === p.id)!;
@@ -117,6 +121,18 @@ export class RoomScene {
           const device = byDevice.get(slot.deviceID);
           if (!device) continue;
           const mesh = buildDeviceMesh(device, p, slot.u, this.assets, this.dynamic, this.anisotropy);
+          this.devices.add(mesh);
+          this.byID.set(device.id, mesh);
+        }
+        // Loose devices lie on top of the rack.
+        let below = 0;
+        for (const id of rack.top) {
+          const device = byDevice.get(id);
+          if (!device) continue;
+          const mesh = buildDeviceMesh(device, p, 1, this.assets, this.dynamic, this.anisotropy);
+          mesh.position.y = topExtent(p, below, unitHeight(device)).centerY;
+          (mesh.userData as DeviceMeshInfo).location = `${p.id}, na skříni`;
+          below += unitHeight(device);
           this.devices.add(mesh);
           this.byID.set(device.id, mesh);
         }
@@ -150,12 +166,26 @@ export class RoomScene {
     return (this.byID.get(id)?.userData as DeviceMeshInfo | undefined) ?? null;
   }
 
-  /** Id of the nearest device under the ray, or null (a wall, cabinet or desk top in front of it hides it). */
-  pick(raycaster: Raycaster): string | null {
-    const hit = raycaster.intersectObjects(this.devices.children, false)[0];
-    if (!hit) return null;
-    const blocker = raycaster.intersectObjects([...this.wallOccluders, ...this.occluders], false)[0];
-    return blocker && blocker.distance < hit.distance ? null : (hit.object.userData as DeviceMeshInfo).deviceID;
+  mesh(id: string): Mesh | undefined {
+    return this.byID.get(id);
+  }
+
+  /** Nearest hit of the ray on a device or a floor box (`userData` tells which), or null when a wall or a desk top hides it. */
+  pick(raycaster: Raycaster): Intersection | null {
+    const hit = raycaster.intersectObjects([...this.devices.children, ...this.floorBoxes], false)[0];
+    return hit && hit.distance < this.blockedAt(raycaster) ? hit : null;
+  }
+
+  /** Distance at which a wall, cabinet or desk top stops the ray (Infinity = free). */
+  blockedAt(raycaster: Raycaster): number {
+    return raycaster.intersectObjects([...this.wallOccluders, ...this.occluders], false)[0]?.distance ?? Infinity;
+  }
+
+  /** Floor boxes by `userData.floorBoxID`. */
+  get floorBoxes(): Mesh[] {
+    const boxes: Mesh[] = [];
+    this.furniture.traverse((item) => item.userData.floorBoxID && boxes.push(item as Mesh));
+    return boxes;
   }
 
   private applyOutlines(): void {

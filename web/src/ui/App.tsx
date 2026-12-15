@@ -47,12 +47,14 @@ export interface AppProps {
   packets?: PacketSource;
   /** Spanning-tree state of every port (key "deviceID|portID"); blocking ports get a marker. */
   portStates?: (project: Project) => PortStateMap;
+  /** Cabled ports with a running link (key "deviceID|portID"), for the lights in the 3D room. */
+  livePorts?: (project: Project) => ReadonlySet<string>;
 }
 
 /** What ui/wiring.ts hands to <App>. */
 export type AppWiring = Pick<
   AppProps,
-  "store" | "createSession" | "supportsConsole" | "exporters" | "packets" | "portStates"
+  "store" | "createSession" | "supportsConsole" | "exporters" | "packets" | "portStates" | "livePorts"
 >;
 
 export function App(props: AppProps) {
@@ -75,7 +77,7 @@ export function App(props: AppProps) {
 
   return (
     <AppModelProvider app={app}>
-      <AppShell app={app} packets={props.packets} portStates={props.portStates} />
+      <AppShell app={app} packets={props.packets} portStates={props.portStates} livePorts={props.livePorts} />
     </AppModelProvider>
   );
 }
@@ -84,10 +86,12 @@ function AppShell({
   app,
   packets,
   portStates,
+  livePorts,
 }: {
   app: AppModel;
   packets?: PacketSource;
   portStates?: (project: Project) => PortStateMap;
+  livePorts?: (project: Project) => ReadonlySet<string>;
 }) {
   useObservable(app);
   const inspectorWidth = useInspectorWidth();
@@ -154,7 +158,7 @@ function AppShell({
         {app.room3d ? (
           store.project.room ? (
             <Suspense fallback={<div className="room3d-empty">Načítám 3D…</div>}>
-              <Room3DHost store={store} />
+              <Room3DHost store={store} livePorts={livePorts} portStates={portStates} />
             </Suspense>
           ) : (
             <div className="room3d-empty">

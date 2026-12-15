@@ -27,6 +27,7 @@ import {
 } from "./layout";
 import { paint, random, type Materials } from "./materials";
 import { chair, coolingPanel, cord, deskCableColors, duct, flange, keyboardAndMouse, monitor, officeChair, panelLamp } from "./props";
+import { boxPixels, maxBoxOutlets, outletRect } from "./port-pick";
 import { splitFront, type DeviceMeshInfo } from "./rack-mesh";
 import { colors, doorFrame, floorAndCeiling, floorShadow, lever, wall, windowWall } from "./shell";
 
@@ -326,7 +327,7 @@ export function buildFurniture(room: LabRoom, devices: Map<string, Device>, pare
     }
   }
   room.floorBoxes.forEach((box, i) => {
-    if (i < room.desks.length) floorBox(kit, m, bag, anisotropy, box.id, box.outlets, floorBoxPosition(i), i === 0);
+    if (i < room.desks.length) floorBox(parent, kit, m, bag, anisotropy, box.id, box.outlets, floorBoxPosition(i), i === 0);
   });
   // The occluders include the desk tops; cables and floor box pictures never block the pointer.
   const meshes = kit.build(parent, bag);
@@ -421,7 +422,7 @@ function teacherDesk(kit: Kit, m: Materials): void {
 }
 
 /** Hatch in the floor with sockets, its lid leaning open at the south edge with the name of the box. */
-function floorBox(kit: Kit, m: Materials, bag: Bag, anisotropy: number, id: string, outlets: string[], at: { x: number; z: number }, plain: boolean): void {
+function floorBox(parent: Object3D, kit: Kit, m: Materials, bag: Bag, anisotropy: number, id: string, outlets: string[], at: { x: number; z: number }, plain: boolean): void {
   const { w, d } = floorBoxSize;
   const material = pictureMaterial(bag, floorBoxCanvas(id, outlets), anisotropy, { roughness: 0.6 });
   kit.box(m.satin, 0x3b3e43, w + 0.03, 0.006, d + 0.03, at.x, 0.004, at.z);
@@ -433,13 +434,24 @@ function floorBox(kit: Kit, m: Materials, bag: Bag, anisotropy: number, id: stri
     kit.box(m.satin, 0x55595f, w, d, 0.008, 0, (d / 2) * Math.cos(tilt), -(d / 2) * Math.sin(tilt), -tilt);
     kit.plane(material, colors.white, w - 0.01, d - 0.01, 0, (d / 2) * Math.cos(tilt) + 0.0048 * Math.sin(tilt), -(d / 2) * Math.sin(tilt) + 0.0048 * Math.cos(tilt), -tilt, 0, [0, 0.5, 1, 1]);
   });
+  // What the pointer hits: the hatch (first, its top carries the outlets) and the lid. Never drawn.
+  const target = (h: number, depth: number, y: number, z: number, rx: number) => {
+    const mesh = new Mesh(bag.add(new BoxGeometry(w, h, depth)));
+    mesh.position.set(at.x, y, z);
+    mesh.rotation.x = rx;
+    mesh.visible = false;
+    mesh.userData.floorBoxID = id;
+    parent.add(mesh);
+  };
+  target(0.016, d, 0.0005, at.z, 0);
+  target(d, 0.02, 0.01 + (d / 2) * Math.cos(tilt), lidZ + (d / 2) * Math.sin(tilt), tilt);
   if (plain) for (let i = 0; i < 3; i++) cord(kit, m, deskCableColors.yellow, [[at.x - 0.08 + i * 0.07, 0.02, at.z], [at.x + i * 0.05, 0.12, at.z + 0.06], [at.x + 0.25, 0.04, at.z + 0.12 + i * 0.02], [at.x + 0.45, 0.25, at.z + 0.1]], 0.005);
 }
 
 /** Lower half: two rows of double sockets with outlet numbers; upper half: the lid with "PK1" and the range. */
 function floorBoxCanvas(id: string, outlets: string[]): HTMLCanvasElement {
-  return paint(512, 740, (ctx, W, full) => {
-    const H2 = full / 2;
+  const H2 = boxPixels.h;
+  return paint(boxPixels.w, H2 * 2, (ctx, W) => {
     ctx.fillStyle = "#5d6167";
     ctx.fillRect(0, 0, W, H2);
     ctx.fillStyle = "#e9eaeb";
@@ -453,20 +465,18 @@ function floorBoxCanvas(id: string, outlets: string[]): HTMLCanvasElement {
     if (outlets.length) ctx.fillText(`${outlets[0]} – ${outlets[outlets.length - 1]}`, W / 2, H2 * 0.75, W - 80);
     ctx.fillStyle = "#26282c";
     ctx.fillRect(0, H2, W, H2);
-    const cols = 8;
-    const cell = (W - 32) / cols;
-    outlets.slice(0, 16).forEach((name, i) => {
-      const x = 16 + (i % cols) * cell;
-      const y = H2 + 40 + Math.floor(i / cols) * 160;
+    outlets.slice(0, maxBoxOutlets).forEach((name, i) => {
+      const r = outletRect(i); // shared with the aiming (port-pick.ts)
+      const y = H2 + r.y;
       ctx.fillStyle = "#f1f1ee";
-      ctx.fillRect(x + 4, y, cell - 8, 128);
+      ctx.fillRect(r.x, y, r.w, r.h);
       ctx.fillStyle = "#101214";
-      ctx.fillRect(x + 13, y + 14, cell - 26, 44);
+      ctx.fillRect(r.x + 9, y + 14, r.w - 18, 44);
       ctx.fillStyle = "#b89a3e";
-      ctx.fillRect(x + 18, y + 18, cell - 36, 8);
+      ctx.fillRect(r.x + 14, y + 18, r.w - 28, 8);
       ctx.fillStyle = "#15171a";
       ctx.font = "700 25px sans-serif";
-      ctx.fillText(name.replace(/^70\./, ""), x + cell / 2, y + 92, cell - 12);
+      ctx.fillText(name.replace(/^70\./, ""), r.x + r.w / 2, y + 92, r.w - 4);
     });
   });
 }

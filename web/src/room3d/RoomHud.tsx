@@ -1,0 +1,55 @@
+// Everything written over the 3D picture: crosshair, the line with the actions possible right now, a
+// short message after an action and the walk / look-around switch. The state comes from Room3DHost.
+
+import { Icon } from "../ui/icons";
+import type { ActionID, Hint } from "./interaction";
+
+export interface HudState {
+  walking: boolean;
+  /** The mouse steers the view. */
+  locked: boolean;
+  /** "V ruce: SW1", "Kabel z: SW1 Fa0/1" or "". */
+  hands: string;
+  hints: Hint[];
+  toast: { text: string; bad: boolean } | null;
+}
+
+const walkHelp = "Klikněte do učebny a choďte: WASD nebo šipky, Shift rychleji, Z pustí myš, O rozhled.";
+const orbitHelp = "Rozhled: myš otáčí, kolečko přibližuje, pravé tlačítko posouvá, O chůze.";
+
+export function RoomHud({ state, onAction, onMode }: { state: HudState; onAction: (id: ActionID) => void; onMode: () => void }) {
+  const { walking, locked, hands, hints, toast } = state;
+  return (
+    <>
+      {locked && <div className="room3d-crosshair" aria-hidden="true" />}
+      <button type="button" className="room3d-mode" aria-pressed={!walking} title="Přepne chůzi a rozhled (O)" onClick={onMode}>
+        {walking ? "Chůze" : "Rozhled"}
+      </button>
+      <div className="room3d-bottom">
+        <div className={toast?.bad ? "room3d-toast bad" : "room3d-toast"} role="status">
+          {toast && (
+            <>
+              <Icon name={toast.bad ? "warning" : "check"} size={16} />
+              {toast.text}
+            </>
+          )}
+        </div>
+        <div className="room3d-hints">
+          {hands && <strong className="room3d-hands">{hands}</strong>}
+          {hints.map((hint) =>
+            hint.action ? (
+              <button key={hint.key + hint.label} type="button" onClick={() => onAction(hint.action!)}>
+                <kbd>{hint.key}</kbd> {hint.label}
+              </button>
+            ) : (
+              <span key={hint.key + hint.label}>
+                {hint.key && <kbd>{hint.key}</kbd>} {hint.label}
+              </span>
+            ),
+          )}
+        </div>
+        {!locked && <div className="room3d-help">{walking ? walkHelp : orbitHelp}</div>}
+      </div>
+    </>
+  );
+}

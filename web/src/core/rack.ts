@@ -83,6 +83,14 @@ export function unitHeight(device: { templateID: string; category: DeviceCategor
   return unitHeightByTemplate[device.templateID] ?? unitHeightByCategory[device.category] ?? 1;
 }
 
+/** Virtual machines and small desktop boxes: they have no 19" ears. */
+const notRackMountable = new Set(["hyperv-host", "hyperv-vswitch", "opnsense-vm", "mikrotik-hap-lite", "ubiquiti-edgerouter-x"]);
+
+/** Whether the device may stand in a rack (or lie on top of one). `id` of a template = `templateID` of a device. */
+export function isRackMountable(device: { templateID: string; category: DeviceCategory }): boolean {
+  return device.category !== "AP" && device.category !== "PC" && !notRackMountable.has(device.templateID);
+}
+
 // MARK: Operations (pure: they return a new room)
 
 type Heights = (deviceID: string) => number;
@@ -147,6 +155,13 @@ export function placeInRack(
       item === rack ? { ...item, slots: [...item.slots, { u, deviceID }].sort((a, b) => a.u - b.u) } : item,
     ),
   };
+}
+
+/** Lays the device on top of the rack, above those already there (it is moved when already in the room). */
+export function placeOnTop(room: LabRoom, rackID: string, deviceID: string): LabRoom {
+  if (!room.racks.some((rack) => rack.id === rackID)) throw new Error(`Skříň ${rackID} neexistuje.`);
+  const base = without(room, deviceID);
+  return { ...base, racks: base.racks.map((rack) => (rack.id === rackID ? { ...rack, top: [...rack.top, deviceID] } : rack)) };
 }
 
 /** The device leaves its slot (or the rack top) and goes to the inventory. */

@@ -182,30 +182,44 @@ function carton(kit: Kit, m: Materials, x: number, y: number, z: number, w: numb
   });
 }
 
-function looseThings(kit: Kit, m: Materials, rand: () => number): void {
+/** Decoration on top of one rack. The scene leaves it out once the player lays a real device there. */
+export function rackTopThings(kit: Kit, m: Materials, wall: "north" | "south", order: number): void {
   const y = rackTop;
   const zn = 0.3;
   const zs = W - 0.3;
-  const N = (i: number) => rackX("north", i);
-  const S = (i: number) => rackX("south", i);
+  const x = rackX(wall, order);
   const back = Math.PI; // south wall things look north
-  // 70.6: flat cartons; 70.5: two old switches; 70.4: a stack of dark routers.
-  carton(kit, m, N(0) + 0.02, y, zn + 0.02, 0.5, 0.06, 0.44, 0.08, 0xa98457);
-  carton(kit, m, N(0) + 0.14, y + 0.06, zn - 0.08, 0.28, 0.05, 0.22, -0.2, 0xc9b48c);
-  looseDevice(kit, m, N(1) + 0.02, y, zn + 0.08, 0x6d7176, 0.05);
-  looseDevice(kit, m, N(1) - 0.01, y + 0.046, zn + 0.07, 0xd8d8d2, -0.04, 0.44, 0.06);
-  for (let i = 0; i < 3; i++) looseDevice(kit, m, N(2) + 0.02 * i, y + i * 0.05, zn + 0.06, [0x2b3845, 0x33414f, 0x26323d][i], (i - 1) * 0.06, 0.44, 0.047);
-  // 70.3: a blue appliance and two switches; 70.2: cartons; 70.1: routers and a small carton.
-  looseDevice(kit, m, S(0), y, zs - 0.07, 0x1f86bd, back + 0.03, 0.46, 0.045);
-  looseDevice(kit, m, S(0) + 0.02, y + 0.048, zs - 0.06, 0xbfc0bc, back - 0.03);
-  looseDevice(kit, m, S(0) - 0.01, y + 0.094, zs - 0.07, 0xc9c9c4, back + 0.05);
-  carton(kit, m, S(1) - 0.1, y, zs + 0.02, 0.36, 0.12, 0.36, back + 0.05);
-  carton(kit, m, S(1) - 0.08, y + 0.12, zs + 0.03, 0.34, 0.14, 0.32, back - 0.04, 0xb9935c);
-  carton(kit, m, S(1) + 0.19, y, zs + 0.06, 0.16, 0.24, 0.26, back, 0xdfe0de);
-  looseDevice(kit, m, S(2) - 0.02, y, zs - 0.04, 0xa9adb1, back, 0.44, 0.088);
-  looseDevice(kit, m, S(2) + 0.02, y + 0.09, zs - 0.02, 0x3a4048, back + 0.1);
-  carton(kit, m, S(2) + 0.04, y + 0.135, zs + 0.02, 0.26, 0.07, 0.2, back - 0.2);
+  switch (`${wall}${order}`) {
+    case "north0": // 70.6: flat cartons
+      carton(kit, m, x + 0.02, y, zn + 0.02, 0.5, 0.06, 0.44, 0.08, 0xa98457);
+      carton(kit, m, x + 0.14, y + 0.06, zn - 0.08, 0.28, 0.05, 0.22, -0.2, 0xc9b48c);
+      break;
+    case "north1": // 70.5: two old switches
+      looseDevice(kit, m, x + 0.02, y, zn + 0.08, 0x6d7176, 0.05);
+      looseDevice(kit, m, x - 0.01, y + 0.046, zn + 0.07, 0xd8d8d2, -0.04, 0.44, 0.06);
+      break;
+    case "north2": // 70.4: a stack of dark routers
+      for (let i = 0; i < 3; i++) looseDevice(kit, m, x + 0.02 * i, y + i * 0.05, zn + 0.06, [0x2b3845, 0x33414f, 0x26323d][i], (i - 1) * 0.06, 0.44, 0.047);
+      break;
+    case "south0": // 70.3: a blue appliance and two switches
+      looseDevice(kit, m, x, y, zs - 0.07, 0x1f86bd, back + 0.03, 0.46, 0.045);
+      looseDevice(kit, m, x + 0.02, y + 0.048, zs - 0.06, 0xbfc0bc, back - 0.03);
+      looseDevice(kit, m, x - 0.01, y + 0.094, zs - 0.07, 0xc9c9c4, back + 0.05);
+      break;
+    case "south1": // 70.2: cartons
+      carton(kit, m, x - 0.1, y, zs + 0.02, 0.36, 0.12, 0.36, back + 0.05);
+      carton(kit, m, x - 0.08, y + 0.12, zs + 0.03, 0.34, 0.14, 0.32, back - 0.04, 0xb9935c);
+      carton(kit, m, x + 0.19, y, zs + 0.06, 0.16, 0.24, 0.26, back, 0xdfe0de);
+      break;
+    case "south2": // 70.1: routers and a small carton
+      looseDevice(kit, m, x - 0.02, y, zs - 0.04, 0xa9adb1, back, 0.44, 0.088);
+      looseDevice(kit, m, x + 0.02, y + 0.09, zs - 0.02, 0x3a4048, back + 0.1);
+      carton(kit, m, x + 0.04, y + 0.135, zs + 0.02, 0.26, 0.07, 0.2, back - 0.2);
+      break;
+  }
+}
 
+function looseThings(kit: Kit, m: Materials, rand: () => number): void {
   // Four small boxes on the north cabinet between 70.6 and 70.5 (one blue, three black).
   const t = counter.height;
   [1.62, 1.88, 2.1, 2.3].forEach((x, i) => {

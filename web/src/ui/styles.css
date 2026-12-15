@@ -2178,6 +2178,7 @@ textarea.text-field {
 
 .room3d-tooltip {
   position: absolute;
+  max-width: 420px;
   left: 0;
   top: 0;
   z-index: 2;
@@ -2190,12 +2191,192 @@ textarea.text-field {
   pointer-events: none;
 }
 
-.room3d-help {
+/* Texts over the picture: graphite labels, readable on any background. */
+.room3d-bottom {
   position: absolute;
   left: 10px;
-  bottom: 8px;
-  font-size: 11px;
-  color: #fff;
-  text-shadow: 0 0 3px #000;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   pointer-events: none;
+}
+
+.room3d-toast:not(:empty),
+.room3d-hints:not(:empty) {
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  background: rgba(27, 31, 36, 0.92);
+  color: var(--rack-fg);
+  font-size: 13px;
+}
+
+.room3d-toast:not(:empty) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+}
+
+.room3d-toast svg {
+  flex: none;
+  color: var(--status-green);
+}
+
+.room3d-toast.bad svg {
+  color: var(--status-orange);
+}
+
+.room3d-hints {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 4px;
+  padding: 3px 6px;
+}
+
+.room3d-hints > span,
+.room3d-hands {
+  padding: 3px 8px;
+}
+
+.room3d-hands {
+  font-family: var(--font-label);
+  font-weight: 600;
+}
+
+.room3d-hints button {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  pointer-events: auto;
+}
+
+.room3d-hints button:hover {
+  background: var(--rack-raised);
+}
+
+.room3d-hints kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--rack-line);
+  border-radius: var(--radius-sm);
+  background: var(--rack-raised);
+  font: 600 12px var(--font-label);
+}
+
+.room3d-help {
+  padding: 2px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(27, 31, 36, 0.75);
+  font-size: 12px;
+  color: var(--rack-fg);
+  text-align: center;
+}
+
+/* MARK: Dialogs of the 3D room */
+
+.room3d-dialog .search-field {
+  margin: 0 0 8px;
+}
+
+.room3d-dialog-help {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.modal.room3d-dialog .modal-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-right: 0;
+}
+
+.room3d-list {
+  min-height: 0;
+  max-height: 56vh;
+  overflow-y: auto;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-sm);
+}
+
+.room3d-list:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.room3d-list ul,
+.room3d-ports {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.room3d-list-head {
+  position: sticky;
+  top: 0;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--separator);
+  background: var(--card);
+  font-family: var(--font-label);
+  font-weight: 600;
+}
+
+.room3d-list-empty {
+  padding: 8px 10px;
+  color: var(--text-secondary);
+}
+
+.room3d-list [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.room3d-list [role="option"][aria-selected="true"] {
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.room3d-item-title,
+.room3d-port-title {
+  font-weight: 600;
+}
+
+.room3d-item-units {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.room3d-ports {
+  padding: 4px;
+  min-height: 0;
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
+.room3d-ports.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 24px;
+}
+
+.room3d-ports li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.room3d-ports .push-button {
+  margin-left: auto;
 }
