@@ -21,6 +21,22 @@ zavře dialog, v terminálu jde do zařízení. Relace zůstávají, i když hr�
 Kód: `web/src/pc/` (vlastní chunk, načítá se líně z `room3d/Room3DHost.tsx`). Ukázka bez 3D:
 `npm run dev`, pak `/pc-demo.html` (jen pro vývoj, do buildu nejde; běží na `mock-backend.ts`).
 
+## Monitor ve 3D
+
+Monitor počítače, u kterého ještě nikdo neseděl, je vypnutý (černé sklo, jeden materiál pro všechny). Po odchodu od PC ukazuje
+jeho skutečnou obrazovku: okna na svých místech a ve svém pořadí, lištu a poslední řádky terminálů ve správných barvách.
+Správce Hyper-V a PuTTY Configuration jsou zjednodušené, malé dialogy (průvodce, písmo, nápověda) mají jen titulek.
+
+- `pc/screen-picture.ts`: `ScreenPicture` maluje do canvasu 1920 × 1080 ze stejného stavu jako `PcScreen` (`LabPC`,
+  `TerminalModel`, rozepsaná nastavení PuTTY), ve stejných rozměrech jako `pc.css`. Co je v okně, pozná podle typu prvku, který
+  vrací `content`. **Kdo změní vzhled v `pc.css` nebo přidá okno, ať upraví i tady.**
+- `room3d/monitors.ts`: jednou za 250 ms porovná verze oken a terminálů a přemaluje jen to, co se změnilo. Samo nic nekreslí
+  průběžně. Použitý monitor = jedno volání kreslení navíc a asi 11 MB textury (s mipmapami); malování trvá pod 1 ms.
+- `MeshBasicMaterial`: obraz nezávisí na světle v místnosti.
+- Použité počítače vrací `usedPCs(store)`. Stav žije jen s relacemi: v projektu ani v krocích zpět není. Smazaný počítač
+  zhasne, po vrácení zpět se rozsvítí s původními relacemi.
+- Při přiblížení na polovinu úhlu a víc se nad svítícím monitorem schová popisek, aby nezakrýval text.
+
 ## PcBackend
 
 Obrazovka mluví se světem jen přes rozhraní `PcBackend` (`web/src/pc/backend.ts`). Nemá v sobě

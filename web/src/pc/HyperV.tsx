@@ -7,9 +7,9 @@ import { PcIcon } from "./icons";
 import type { LabPC } from "./lab-pc-screen";
 import { parseVlan, vlanHint } from "./vlan";
 
-const stateNames: Record<VmInfo["state"], string> = { off: "Vypnuto", starting: "Spouštění", running: "Spuštěno" };
+export const stateNames: Record<VmInfo["state"], string> = { off: "Vypnuto", starting: "Spouštění", running: "Spuštěno" };
 const networkNames: Record<VmNetworkName, string> = { internet: "Internet", rack: "Rack" };
-const networkOf = (vm: VmInfo) => (vm.network ? networkNames[vm.network] : "Nepřipojeno");
+export const networkOf = (vm: VmInfo) => (vm.network ? networkNames[vm.network] : "Nepřipojeno");
 
 /** The list of the backend, read again after every change it reports. */
 function useVms(pc: LabPC): { vms: VmInfo[]; error: string | null } {

@@ -15,6 +15,7 @@ import { useApp } from "../ui/store-context";
 import { rackAim, type Vec } from "./cable-path";
 import { CablesLayer } from "./cables-mesh";
 import { HeldLayer } from "./held-mesh";
+import { MonitorLayer, type PcScreens } from "./monitors";
 import { backStep, hintsFor, Interaction, isBackKey, listedPorts, placeOf, type ActionID, type Outcome, type Target } from "./interaction";
 import { cameraFov, clampOrbit, eyeHeight, rackPlacements, startPose, wallBoxes, walkObstacles, type Aabb } from "./layout";
 import { deskName, deskPortLines, portLines, portName } from "./port-info";
@@ -47,7 +48,11 @@ export interface Room3DHostProps {
 type Overlay = { kind: "storage" } | { kind: "ports"; listing: PortListing } | { kind: "pc"; deviceID: string };
 
 /** Sitting at a lab PC: its own screen instead of the console window (src/pc, own chunk). */
-const PcScreen = lazy(() => import("../pc/PcScreen"));
+const PcScreen = lazy(() => import("../pc/PcScreen").then((chunk) => (pcScreens = chunk)));
+/** The chunk with the screens of the PCs; null until somebody sits down at one (then no monitor is on either). */
+let pcScreens: PcScreens | null = null;
+/** How often a monitor may change, in milliseconds. */
+const monitorStepMs = 250;
 const isLabPC = (device: { templateID: string }) => device.templateID === "hyperv-host" || device.templateID === "lab-pc";
 
 /** What the React part calls in the running 3D view. */
@@ -90,6 +95,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const cables = new CablesLayer(room);
     const heldLayer = new HeldLayer(anisotropy);
     room.scene.add(heldLayer.ghost);
+    const monitors = new MonitorLayer(room, store, anisotropy);
     const hands = new Interaction(store);
     const camera = new PerspectiveCamera(cameraFov, 1, 0.05, 30);
     camera.rotation.order = "YXZ";
@@ -143,6 +149,12 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       if (document.hidden || dialogOpen || still.matches) return;
       if (cables.blink(performance.now() / 1000, camera)) requestRender();
     }, ledStepMs);
+    const refreshMonitors = (force = false) => {
+      if (pcScreens && monitors.refresh(pcScreens, force)) requestRender();
+    };
+    const monitorTimer = window.setInterval(() => {
+      if (!document.hidden && !dialogOpen) refreshMonitors();
+    }, monitorStepMs);
     const active = () => mode === "walk" && (locked() || anyWalkKey(keys));
     const tick = (now: number) => {
       loop = 0;
@@ -279,7 +291,9 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
         tooltip.textContent = tooltipLines(next).join("\n");
         updateHud();
       }
-      tooltip.style.display = tooltip.textContent && next ? "block" : "none";
+      // Zoomed in on a lit monitor the player reads it: the label would cover the text.
+      const reading = next?.kind === "pc" && camera.fov < cameraFov / 2 && monitors.isLit(next.deviceID);
+      tooltip.style.display = tooltip.textContent && next && !reading ? "block" : "none";
       // Keep the tooltip inside the picture.
       const left = Math.min(x, container.clientWidth - tooltip.offsetWidth - 8);
       tooltip.style.transform = `translate(${left}px, ${y}px)`;
@@ -320,6 +334,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const closeDialog = () => {
       dialogOpen = false;
       setOverlay(null);
+      refreshMonitors(true); // also what changed inside the windows, like a draft in a dialog
       container.focus({ preventScroll: true });
       refreshAim();
       if (relock) lock();
@@ -618,7 +633,10 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
     const sync = () => {
       const { project } = store;
       const changed = room.sync(project);
-      if (changed) obstacles = project.room ? walkObstacles(project.room) : wallBoxes;
+      if (changed) {
+        obstacles = project.room ? walkObstacles(project.room) : wallBoxes;
+        refreshMonitors();
+      }
       if (project !== drawn) {
         drawn = project;
         liveRef.current = livePorts?.(project) ?? noPorts;
@@ -654,6 +672,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       cancelAnimationFrame(loop);
       cancelAnimationFrame(hoverFrame);
       window.clearInterval(blinkTimer);
+      window.clearInterval(monitorTimer);
       window.clearTimeout(toastTimer);
       controlsRef.current = null;
       if (document.pointerLockElement === el) document.exitPointerLock();
@@ -675,6 +694,7 @@ export function Room3DHost({ store, livePorts, portStates }: Room3DHostProps) {
       controls.dispose();
       cables.dispose();
       heldLayer.dispose();
+      monitors.dispose();
       room.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

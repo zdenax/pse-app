@@ -6,6 +6,7 @@ import type { PcBackend, VmInfo } from "./backend";
 import { copyText } from "./clipboard";
 import { Desktop, type WindowSpec } from "./desktop";
 import { VmDialog, HyperVManager, NewVmWizard } from "./HyperV";
+import type { PcIconName } from "./icons";
 import { createNetsketchBackend } from "./netsketch-backend";
 import { AboutPutty, EventLog, FontDialog, MessageBox, PuttyHelp, type MessageButton } from "./PuttyDialogs";
 import { PuttyConfig } from "./PuttyConfig";
@@ -305,6 +306,13 @@ export class LabPC {
   }
 }
 
+/** The programs on the desktop and in the taskbar. */
+export const apps: { name: string; icon: PcIconName; open: (pc: LabPC) => void }[] = [
+  { name: "PuTTY", icon: "putty", open: (pc) => pc.openPutty() },
+  { name: "Správce technologie Hyper-V", icon: "hyperv", open: (pc) => pc.openHyperV() },
+  { name: "Příkazový řádek", icon: "cmd", open: (pc) => pc.openCmd() },
+];
+
 // MARK: One PC per device
 
 const screens = new WeakMap<ProjectStoreAPI, Map<string, LabPC>>();
@@ -321,4 +329,10 @@ export function labPCScreen(store: ProjectStoreAPI, deviceID: string, make: (sto
     pcs.set(deviceID, pc);
   }
   return pc;
+}
+
+/** The PCs of the project somebody has sat at, by device id: these have a running screen. */
+export function usedPCs(store: ProjectStoreAPI): Map<string, LabPC> {
+  const present = new Set(store.project.devices.map((device) => device.id));
+  return new Map([...(screens.get(store) ?? [])].filter(([id]) => present.has(id)));
 }

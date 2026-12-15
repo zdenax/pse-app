@@ -161,7 +161,7 @@ interface Draft {
 }
 const drafts = new WeakMap<LabPC, Map<number, Draft>>();
 
-function draftOf(pc: LabPC, windowID: number, initial: PuttySettings, running: boolean): Draft {
+export function draftOf(pc: LabPC, windowID: number, initial: PuttySettings, running: boolean): Draft {
   let map = drafts.get(pc);
   if (!map) drafts.set(pc, (map = new Map()));
   let draft = map.get(windowID);

@@ -28,8 +28,8 @@ export interface Materials {
   duct: MeshStandardMaterial;
   grille: MeshStandardMaterial;
   screen: MeshStandardMaterial;
-  /** Picture of a running monitor (UV 0..1). */
-  desktop: MeshStandardMaterial;
+  /** A monitor that is switched off (UV 0..1), the same for all of them. */
+  monitorOff: MeshStandardMaterial;
   /** Cables and other small things that never hide a device from the pointer. */
   cable: MeshStandardMaterial;
   glass: MeshStandardMaterial;
@@ -262,29 +262,22 @@ function shadowCanvas(): HTMLCanvasElement {
   });
 }
 
-/** A desktop with a terminal and the Hyper-V manager, the same on every monitor. */
-function desktopCanvas(): HTMLCanvasElement {
-  return paint(512, 300, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, "#1d4f7c");
-    g.addColorStop(1, "#0d2740");
-    ctx.fillStyle = g;
+/** Matt black glass: the bright room in it is only a soft lighter patch at the top and at one side (photo 91). */
+function monitorOffCanvas(): HTMLCanvasElement {
+  return paint(256, 144, (ctx, w, h) => {
+    ctx.fillStyle = "#0c0d0f";
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "#101a24";
-    ctx.fillRect(0, h - 16, w, 16);
-    ctx.fillStyle = "#e9edf1";
-    ctx.fillRect(36, 26, 236, 176);
-    ctx.fillStyle = "#c9d5e0";
-    ctx.fillRect(36, 26, 236, 14);
-    ctx.fillStyle = "#8fa3b5";
-    for (let i = 0; i < 9; i++) ctx.fillRect(i < 5 ? 46 : 112, 52 + i * 15, i < 5 ? 50 : 60 + ((i * 37) % 80), 5);
-    ctx.fillStyle = "#0b0e12";
-    ctx.fillRect(196, 92, 280, 178);
-    ctx.fillStyle = "#27313c";
-    ctx.fillRect(196, 92, 280, 13);
-    ctx.font = "10px monospace";
-    ctx.fillStyle = "#8fd19e";
-    ["SW1# show vlan brief", "10   STUDENTI   active", "20   SERVERY    active", "99   MGMT       active", "SW1# show ip int brief", "Vlan99  192.168.99.11  up", "SW1# _"].forEach((s, i) => ctx.fillText(s, 206, 124 + i * 19));
+    const glow = (x: number, y: number, r: number, alpha: number) => {
+      const g = ctx.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w);
+      g.addColorStop(0, `rgba(176,182,190,${alpha})`);
+      g.addColorStop(0.4, `rgba(176,182,190,${alpha * 0.45})`);
+      g.addColorStop(1, "rgba(176,182,190,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    };
+    glow(0.16, -0.12, 0.62, 0.42);
+    glow(1.04, 0.35, 0.42, 0.26);
+    glow(0.3, 1.1, 0.5, 0.14);
   });
 }
 
@@ -328,8 +321,6 @@ export function createMaterials(bag: Bag, anisotropy: number): Materials {
     ctx.fillRect(0, 65, w, 9);
   });
 
-  const desktop = picture(desktopCanvas());
-
   return {
     wall: standard({ map: tiled(plaster, 0.8, 0.8), roughness: 0.92 }),
     concrete: standard({ map: tiled(concreteCanvas("#b0ada7", "rgba(70,66,58,0.4)", 11), 2.4, 3.2), roughness: 0.9 }),
@@ -349,7 +340,7 @@ export function createMaterials(bag: Bag, anisotropy: number): Materials {
     duct: standard({ map: tiled(spiral, 1, 0.13), roughness: 0.3, metalness: 0.8 }),
     grille: standard({ map: tiled(dots, 0.04, 0.04), roughness: 0.7 }),
     screen: standard({ roughness: 0.12, metalness: 0.1 }),
-    desktop: standard({ map: desktop, emissiveMap: desktop, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.2 }),
+    monitorOff: standard({ map: picture(monitorOffCanvas()), roughness: 0.3 }),
     cable: standard({ roughness: 0.5 }),
     glass: standard({ roughness: 0.05, metalness: 0.2, transparent: true, depthWrite: false }),
     lamp: basic({ toneMapped: false }),

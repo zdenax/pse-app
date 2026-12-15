@@ -1,29 +1,35 @@
 // Furniture and fittings made of simple shapes: monitors, chairs, lamps, ducts, cable bundles.
 // Each function adds the thing to a Kit in its current local frame.
 
-import { BoxGeometry, CatmullRomCurve3, Vector3 } from "three";
+import { BoxGeometry, CatmullRomCurve3, Matrix4, Vector3 } from "three";
 import type { Kit } from "./kit";
-import { monitorSize } from "./layout";
+import { monitorSize, pictureSize } from "./layout";
 import type { Materials } from "./materials";
 import { colors, floorShadow } from "./shell";
 
 type V3 = [number, number, number];
 
-/** Monitor on a silver stand; the screen looks to +z, (x, y, z) = middle of the foot on the desk. */
-export function monitor(kit: Kit, m: Materials, x: number, y: number, z: number, ry: number): void {
+/**
+ * Monitor on a silver stand, switched off; the screen looks to +z, (x, y, z) = middle of the foot on the desk.
+ * Returns the middle of the screen: the picture of a used PC goes there (monitors.ts).
+ */
+export function monitor(kit: Kit, m: Materials, x: number, y: number, z: number, ry: number): Matrix4 {
   const { w, h, d } = monitorSize;
+  let screen = new Matrix4();
   kit.at(x, y, z, ry, () => {
     const mid = 0.15 + h / 2;
     kit.round(m.metal, 0x83878c, 0.24, 0.012, 0.18, 0.005, 0, 0.006, 0);
     kit.round(m.metal, 0x9a9da1, 0.065, 0.36, 0.02, 0.008, 0, 0.19, -0.045);
     kit.round(m.satin, 0x1d1e21, w, h, d, 0.008, 0, mid, 0);
     kit.round(m.satin, 0x26272b, w * 0.6, h * 0.62, 0.03, 0.012, 0, mid - 0.03, -0.026); // bulge at the back
-    kit.plane(m.desktop, colors.white, w - 0.02, h - 0.035, 0, mid + 0.006, d / 2 + 0.001, 0, 0, [0, 0, 1, 1]);
+    kit.plane(m.monitorOff, colors.white, pictureSize.w, pictureSize.h, 0, mid + 0.006, d / 2 + 0.001, 0, 0, [0, 0, 1, 1]);
+    screen = kit.place(0, mid + 0.006, d / 2 + 0.002);
     // Round logo on the stand and the inventory sticker.
     kit.bar(m.matte, 0x3b3d41, [0, 0.33, -0.0555], [0, 0.33, -0.057], 0.026, 20);
     kit.bar(m.metal, 0xb4b7bb, [0, 0.33, -0.0565], [0, 0.33, -0.058], 0.021, 20);
     kit.box(m.matte, 0xf0f0ee, 0.06, 0.02, 0.001, 0.05, mid + h * 0.4, -d / 2 - 0.001);
   });
+  return screen;
 }
 
 export function keyboardAndMouse(kit: Kit, m: Materials, x: number, y: number, z: number, ry = 0): void {

@@ -12,6 +12,7 @@ import {
   LineLoop,
   Scene,
   Vector3,
+  type Matrix4,
   type Mesh,
   type Intersection,
   type Object3D,
@@ -40,6 +41,8 @@ export class RoomScene {
   private readonly racks = new Group();
   private readonly byID = new Map<string, Mesh>();
   private readonly furniture = new Group();
+  /** The middle of the screen of every PC, by device id (a new map after each rebuild). */
+  pictures: ReadonlyMap<string, Matrix4> = new Map();
   /** The face of the panel on every desk, by desk id. */
   readonly deskPanels = new Map<string, Mesh>();
   private readonly hoverOutline: LineLoop;
@@ -112,6 +115,7 @@ export class RoomScene {
     this.occluders = [];
     this.byID.clear();
     this.deskPanels.clear();
+    this.pictures = new Map();
     this.hoverID = null;
     if (room) {
       const placements = rackPlacements(room);
@@ -142,11 +146,12 @@ export class RoomScene {
           this.byID.set(device.id, mesh);
         }
       }
-      const { pcs, screens, panels, occluders } = buildFurniture(project, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
+      const { pcs, screens, pictures, panels, occluders } = buildFurniture(project, byDevice, this.furniture, this.materials, this.dynamic, this.anisotropy);
       for (const pc of pcs) {
         this.devices.add(pc);
         this.byID.set((pc.userData as DeviceMeshInfo).deviceID, pc);
       }
+      this.pictures = pictures;
       if (screens.length) this.devices.add(...screens);
       if (panels.length) this.devices.add(...panels);
       for (const panel of panels) if (panel.userData.panelOf) this.deskPanels.set(panel.userData.panelOf as string, panel);

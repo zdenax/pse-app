@@ -69,6 +69,11 @@ export class Desktop {
     for (const listener of [...this.listeners]) listener();
   }
 
+  /** Size of the desktop without the taskbar. */
+  get size(): { width: number; height: number } {
+    return this.area;
+  }
+
   /** Back to front. */
   get windows(): readonly DesktopWindow[] {
     return this.stack;
