@@ -2107,3 +2107,44 @@ textarea.text-field {
 .icon-button.neutral:hover {
   color: var(--text);
 }
+
+/* MARK: 3D room */
+
+.room3d-host {
+  position: absolute;
+  inset: 0;
+}
+
+.room3d-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.room3d-tooltip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(20, 24, 30, 0.9);
+  color: #fff;
+  font-size: 12px;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.room3d-help {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  font-size: 11px;
+  color: #fff;
+  text-shadow: 0 0 3px #000;
+  pointer-events: none;
+}

@@ -265,3 +265,80 @@ poznamenaný v poznámce zařízení. Výška skříní 22 U (`defaultRackHeight
 
 Skříně jsou sloupce po 480 bodech (pořadí 70.6, 70.5, 70.4, 70.3, 70.2, 70.1), zařízení shora dolů po 130;
 14 PC pod nimi ve dvou řadách po 7.
+
+## Three.js (fáze 1b)
+
+Přepínač „Učebna 3D“ v panelu nástrojů (nebo Cmd/Ctrl+3) nahradí plátno 3D pohledem na racková místnost 7.09.
+Stav je `AppModel.room3d` (jen UI, neukládá se, `ViewMode` se nemění). Bez `project.room` ukáže hlášku a
+tlačítko „Načíst učebnu 7.07“ (stejná akce jako v menu; hláška je v `App.tsx`, takže se kvůli ní three nenačítá).
+
+### Proč three
+
+WebGL přímo je zbytečně dlouhé (kamera, materiály, raycast, ovladání). `three` je standard, má `OrbitControls`
+a `CanvasTexture`, a díky lazy importu neplatí 2D část nic. Používáme: `WebGLRenderer`, `PerspectiveCamera`,
+`Scene`, `BoxGeometry`/`PlaneGeometry`/`CylinderGeometry`, `MeshStandardMaterial`/`MeshBasicMaterial`,
+`CanvasTexture`, `Raycaster`, `EdgesGeometry` + `LineSegments` (obrys), světla (Ambient/Hemisphere/Directional)
+a `OrbitControls` z `three/examples/jsm`.
+
+### Struktura `web/src/room3d/`
+
+| Soubor | Role | Test |
+|---|---|---|
+| `layout.ts` | Rozměry v metrech na jednom místě (místnost 6 × 2,4 × 3 m = odhad, U = 44,45 mm, skříň, podstavec, tyč), pozice skříní z presetu, U → výška `y` (`slotExtent`), kolizní obdélníky `collisionBoxes` (AABB) a `roomBounds` pro chůzi ve fázi 2 | ano |
+| `device-face.ts` | Čelo zařízení: `layoutFace(device)` spočítá obdélníky portů z `devicePanelGrid`, `faceStyle` barvy, `drawFace(ctx, layout)` jen maluje | výpočet ano, malování ne |
+| `bag.ts` | `Bag`: sbírá vše, co drží paměť GPU, a jedním voláním to uvolní | – |
+| `rack-mesh.ts` | Rám skříně (otevřená přední strana), štítek IDF70.x, box zařízení s texturou čela, sdílené geometrie/materiály | ne (WebGL) |
+| `scene.ts` | `RoomScene`: místnost (dlažba, stěny, strop, okno, dveře, tyč), skříně, zařízení, obrysy hover/výběr, `pick` | ne |
+| `Room3DHost.tsx` | React obal: renderer, kamera, `OrbitControls`, resize, hover/klik, tooltip, úklid. `default export` pro `React.lazy` | ne |
+
+Testy (`test/room3d/`) jsou čisté a WebGL nepotřebují.
+
+### Jak vzniká čelo zařízení
+
+`layoutFace`: zóna vlevo (16 %) je pro hostname, zbytek pro porty. Buňka gridu (`PanelGrid`) se přepočte
+na pixely tak, aby se vešel celý grid na šířku i výšku, porty jsou obdélníky (RJ45 tmavé s kontakty,
+SFP/SFP+ žluté, console/mgmt modré), prázdné moduly (HWIC/NME) jsou tmavé desky. Patch panel `-2s` ukazuje jen
+přední řadu F1–F24 (zadní B jsou vzadu, ve 3D zatím nejsou). Textura má 1024 px na šířku a 94 px na 1 U
+(poměr skutečného 19" × 1 U, aby porty nebyly zkreslené; 1U = 1024 × 94 px, tj. cca 380 kB v GPU s mipmapami).
+Každé zařízení má vlastní texturu (hostname je v ní); 48 zařízení se rebuilduje jen při změně slotů,
+hostname, šablony nebo počtu portů (`RoomScene.sync` porovnává podpis).
+
+### Jak přidat
+
+- **Barvy / vzhled modelu:** řádek v `faceStyle` (`device-face.ts`), první shoda vyhrává.
+- **Výška zařízení v U:** `unitHeightByTemplate` v `core/rack.ts` (3D ji jen čte).
+- **Jinou místnost nebo posun skříní:** konstanty v `layout.ts` (`roomSize`, `rackX`, `baseCabinet`, `rod`).
+  Pozice a strana skříně vychází z `Rack.wall` a `Rack.order` v presetu (`core/lab-707.ts`).
+- **Nový typ objektu ve scéně:** funkce v `rack-mesh.ts` / `scene.ts`, geometrie a materiály přes `Bag`,
+  a obdélník do `collisionBoxes`.
+
+### Úklid (dispose)
+
+Všechno, co drží GPU paměť, se registruje do `Bag`: `RoomScene` má `shell` (místnost, sdílené geometrie)
+a `dynamic` (podstavce, štítky, textury a materiály zařízení; vyprázdní se při každém přestavění).
+Při unmountu `Room3DHost` zruší rAF, odhlásí store, `ResizeObserver` a pointer události, zavolá
+`controls.dispose()`, `room.dispose()`, `renderer.dispose()` a `forceContextLoss()` a odstraní canvas.
+
+### Výkon a ovládání
+
+Render jen na požádání (`requestAnimationFrame` po změně kamery, resize, hoveru, výběru, změně projektu), žádná
+nekonečná smyčka. `pixelRatio = min(devicePixelRatio, 2)`. Raycast jen nad 48 boxy zařízení, jednou za snímek.
+Kamera: start v ose uličky u okna, výška očí 1,65 m, `OrbitControls` (levé tlačítko otáčí, kolečko přibližuje
+k ukazateli, pravé posouvá), vzdálenost 0,3–5,5 m, náklon omezen, poloha kamery i cíle se po každé změně ořízne
+do uličky (`cameraLimits`), takže se nedá vyletět ze zdí ani vlézt do skříní. Hover: žlutý obrys, světlejší čelo,
+tooltip (hostname, model, skříň a U). Klik: `store.select` (2D inspektor ukáže zařízení, oranžový obrys),
+klik do prázdna výběr zruší. Delete ve 3D režimu nic nemaže.
+
+### Velikost bundlu
+
+| Chunk | Před (po fázi 1a) | Po fázi 1b |
+|---|---|---|
+| hlavní `index-*.js` | 823,31 kB / 241,09 kB gzip | 824,19 kB / 241,39 kB gzip (+0,9 kB) |
+| nový `Room3DHost-*.js` (three + 3D kód, líně) | – | 562,62 kB / 140,83 kB gzip |
+
+(Před fází 1a: 817,6 kB / 238,7 kB gzip.) three se stahuje až po prvním zapnutí 3D pohledu.
+
+### Co ve fázi 1b není
+
+Chůze (WASD), dveře do 7.07, stoly, kabely na tyči, zadní strana patch panelu, vyndávání zařízení.
+Okno a dveře jsou jen plochy. Rozměry místnosti a pozice skříní jsou odhad.

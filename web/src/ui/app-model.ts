@@ -109,6 +109,7 @@ export class AppModel {
   private readonly settings: SettingsStorage;
   private _inspectorVisible = true;
   private _paletteVisible = true;
+  private _room3d = false;
   private _packetAnimation = true;
   private _alert: AppAlert | null = null;
   private _deviceEditor: DeviceEditorRequest | null = null;
@@ -178,6 +179,17 @@ export class AppModel {
   set inspectorVisible(value: boolean) {
     if (value === this._inspectorVisible) return;
     this._inspectorVisible = value;
+    this.changed();
+  }
+
+  /** The 3D classroom view replaces the canvas (UI state only, not saved in the file). */
+  get room3d(): boolean {
+    return this._room3d;
+  }
+
+  set room3d(value: boolean) {
+    if (value === this._room3d) return;
+    this._room3d = value;
     this.changed();
   }
 

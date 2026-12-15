@@ -142,6 +142,15 @@ export const Toolbar = memo(function Toolbar() {
         ))}
       </div>
 
+      <ToolButton
+        label="Učebna 3D"
+        help={`Zobrazit učebnu ve 3D (${shortcutLabel("3")})`}
+        pressed={app.room3d}
+        onClick={() => (app.room3d = !app.room3d)}
+      >
+        <span className="menu-button-text">Učebna 3D</span>
+      </ToolButton>
+
       <div className="tool-group">
         <ToolButton
           icon="grid"
